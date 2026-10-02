@@ -18,6 +18,7 @@
     "package": "npm run build && electron-forge package",
     "make:windows": "tsx scripts/windows-build.ts",
     "prepare:models": "tsx scripts/prepare-models.ts",
+    "ensure:models": "tsx scripts/ensure-models.ts",
     "verify:bundle": "tsx scripts/verify-bundle.ts"
   },
   "dependencies": {

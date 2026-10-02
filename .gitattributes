@@ -1,4 +1,6 @@
 * text=auto eol=lf
+# PowerShell 5.1: 소스의 UTF-8 BOM을 그대로 보존하며 인코딩 변환을 적용하지 않습니다.
+*.ps1 text eol=crlf -working-tree-encoding
 *.png binary
 *.jpg binary
 *.jpeg binary

@@ -43,11 +43,11 @@
 
 개발 환경에서 Node.js와 npm을 사용합니다. 실제 사용자의 PC에서는 개발 도구가 필요하지 않습니다.
 
-Git 저장소에는 소스·문서·디자인·글꼴과 검증된 모델의 해시 목록을 넣습니다. 개인 설정·업무 DB·인증정보·모델 바이너리·빌드 출력은 제외합니다. 새 Windows 개발 PC에서는 이 저장소를 복제한 뒤 아래 절차 또는 `scripts/windows-build.ps1 -DownloadModels`로 의존성과 모델을 준비하세요. 기존 PC의 `node_modules`를 Windows에 복사하지 않습니다.
+Git 저장소에는 소스·문서·디자인·글꼴과 검증된 모델의 해시 목록을 넣습니다. 개인 설정·업무 DB·인증정보·모델 바이너리·빌드 출력은 제외합니다. 새 Windows 개발 PC에서는 이 저장소를 복제한 뒤 아래 절차 또는 `scripts/windows-build.ps1`로 의존성과 모델을 준비하세요. 기본 빌드에서도 모델·OCR·라이선스가 누락되거나 손상되면 자동으로 다운로드합니다. 기존 PC의 `node_modules`를 Windows에 복사하지 않습니다.
 
 ```sh
 npm ci
-npm run prepare:models -- --download
+npm run ensure:models
 npm run verify:bundle
 npm run build
 npm start
@@ -57,11 +57,13 @@ npm start
 
 화면 흐름은 `npm run test:ui`, 실제 Electron·로컬 모델·암호화 금고의 재실행 시험은 `npm run test:desktop`입니다. 후자는 합성 자료와 별도 임시 사용자 프로필을 사용하고 시험 종료 후 해당 프로필만 삭제합니다.
 
-설치 파일은 Windows x64 개발 환경에서 다음 통합 진입점으로 준비합니다. 이 스크립트는 의존성 준비·모델 검증·Visual Studio CRT 탐색·빌드·테스트·설치 파일 생성을 연결합니다. 모델을 아직 준비하지 않았다면 `-DownloadModels`를 추가합니다. 이미 개발 환경을 준비했다면 `npm run make:windows`를 직접 실행할 수 있습니다. 자세한 요건은 [윈도우 빌드 검증](docs/윈도우빌드검증.md)에 있습니다.
+설치 파일은 Windows x64 개발 환경에서 다음 통합 진입점으로 준비합니다. 이 스크립트는 의존성 설치·모델 자동 준비와 해시 검증·Visual Studio CRT 탐색·빌드·테스트·설치 파일 생성을 연결합니다. 모델·OCR·라이선스 14개가 모두 정상이라면 모델 다운로드를 생략합니다. `-DownloadModels`는 명시적 재준비 옵션으로 유지합니다. 이미 개발 환경을 준비했다면 `npm run make:windows`를 직접 실행할 수 있습니다. 자세한 요건과 모델 다운로드 금지 옵션은 [윈도우 빌드 검증](docs/윈도우빌드검증.md)에 있습니다.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/windows-build.ps1
 ```
+
+PowerShell 스크립트는 Windows PowerShell 5.1에서도 한글 소스를 올바르게 읽도록 UTF-8 BOM으로 저장합니다. 실행 중 Node/npm 입출력도 UTF-8로 맞추고 종료 시 기존 설정을 복원합니다. 이 다운로드는 설치 파일을 만드는 개발 PC에서만 수행하며 폐쇄망의 설치 EXE·앱은 외부 다운로드를 하지 않습니다.
 
 Mac의 성공한 테스트를 Windows 설치·오프라인 반입 성공으로 해석하지 않습니다.
 

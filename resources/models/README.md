@@ -7,9 +7,11 @@
 외부 인터넷이 허용된 개발 PC에서만 다음을 실행합니다.
 
 ```sh
-npm run prepare:models -- --download
+npm run ensure:models
 npm run verify:bundle
 ```
+
+`ensure:models`는 검색·OCR·모델 카드·라이선스 14개를 해시까지 검사합니다. 정상 파일은 다운로드 없이 재사용하고, 누락·손상 시 `prepare:models -- --download`를 실행한 뒤 다시 검증합니다. Windows 통합 빌드와 Forge 포장도 고지 수집 전에 이 단계를 자동 실행합니다. 기존 자료가 정상이어도 재준비하려면 `npm run ensure:models -- --refresh-models`, 다운로드 없이 검사만 하려면 `npm run ensure:models -- --offline`을 사용합니다. 설치 EXE와 앱 실행 중에는 이 다운로드 스크립트를 실행하지 않습니다.
 
 `prepare:models`는 원본 모델 버전과 라이선스를 확인하고 고정 버전의 파일을 받습니다. 대형 모델 파일은 원본 배포 SHA-256과 대조하고 모든 파일의 해시·크기·출처를 `manifest.json`에 기록합니다. 배포 과정에서는 목록 전체를 다시 검증해야 합니다. 이 과정은 독립적인 코드 서명이나 공급망 검토를 대체하지 않습니다. 사용자·개발 안내는 한글로 작성하며, 원본 모델 카드와 법적 라이선스 고지는 공급자의 원문을 보존합니다.
 

@@ -2,12 +2,13 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
-import { readModelManifest, safeModelPath } from '../src/main/embedding/bundle';
+import { safeModelPath } from '../src/main/embedding/bundle';
+import {verifyModelAssets} from './ensure-models';
 import {verifyLicenseInventory} from './release-metadata';
 
 const rootArg = process.argv.indexOf('--root');
 const root = rootArg >= 0 ? resolve(process.argv[rootArg + 1]) : resolve('resources/models');
-const manifest = readModelManifest(root, true);
+const manifest = verifyModelAssets(root);
 const ocrHashes: Record<string, string> = {
   'kordoc/ppocr/det.onnx': 'a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d',
   'kordoc/ppocr/rec_korean.onnx': '92f0b7785e64fc9090106a241cf4c1eb97472824558272751b88a2a4476d3a08',

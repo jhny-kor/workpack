@@ -24,7 +24,7 @@ module.exports={
   hooks:{
     prePackage:async(_config,platform,arch)=>{
       if(platform==='win32'&&(process.platform!=='win32'||process.arch!=='x64'||arch!=='x64'))throw new Error('Windows x64 설치 파일은 Windows x64에서 npm ci 후 빌드해야 합니다.');
-      const manifest=path.join(__dirname,'resources/models/manifest.json');if(!fs.existsSync(manifest))throw new Error('OCR·임베딩 모델을 먼저 준비하세요.');
+      run('scripts/ensure-models.ts',process.env.WORKPACK_BUILD_OFFLINE==='1'?['--offline']:[]);
       run('scripts/release-metadata.ts',['--licenses']);run('scripts/verify-bundle.ts',['--release']);
       if(platform==='win32'){crtFiles();run('scripts/windows-selfcheck.ts');}
     },
