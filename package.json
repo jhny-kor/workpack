@@ -1,0 +1,51 @@
+{
+  "name": "workpack-desktop",
+  "productName": "WorkPack",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "description": "폐쇄망 업무 인수인계 데스크톱 앱",
+  "main": "dist/main/app.cjs",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "start": "tsx scripts/start.ts",
+    "build": "vite build && tsx scripts/build-main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:ui": "playwright test",
+    "test:desktop": "npm run build && tsx scripts/smoke-electron.ts",
+    "lint": "eslint src scripts tests",
+    "package": "npm run build && electron-forge package",
+    "make:windows": "tsx scripts/windows-build.ts",
+    "prepare:models": "tsx scripts/prepare-models.ts",
+    "verify:bundle": "tsx scripts/verify-bundle.ts"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "4.3.0",
+    "fflate": "0.8.3",
+    "kordoc": "4.18.1",
+    "lucide-react": "1.49.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "@electron-forge/cli": "8.0.1",
+    "@electron-forge/maker-squirrel": "8.0.1",
+    "@electron-forge/maker-zip": "8.0.1",
+    "@playwright/test": "1.63.0",
+    "@types/node": "26.6.3",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "electron": "44.5.1",
+    "esbuild": "0.28.2",
+    "eslint": "10.11.0",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.71.0",
+    "vite": "8.3.2",
+    "vitest": "5.0.3"
+  },
+  "config": {
+    "forge": "./forge.config.cjs"
+  }
+}

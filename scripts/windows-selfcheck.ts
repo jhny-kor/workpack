@@ -1,0 +1,20 @@
+import assert from 'node:assert/strict';
+import { associationOperations, packagePathFromArgs, removalOperations, squirrelEvent, WORKPACK_PROGID } from './windows-lifecycle';
+
+const executable = 'C:\\Users\\테스트 사용자\\AppData\\Local\\WorkPack\\app-0.1.0\\WorkPack.exe';
+assert.equal(packagePathFromArgs([executable, 'C:\\인수인계 자료\\월말.WORKPACK'], 'C:\\', 'win32'), 'C:\\인수인계 자료\\월말.WORKPACK');
+assert.equal(packagePathFromArgs([executable, '상대경로.workpack'], 'C:\\자료', 'win32'), 'C:\\자료\\상대경로.workpack');
+assert.equal(packagePathFromArgs([executable, '--flag.workpack', 'https://host/file.workpack', 'not.txt'], 'C:\\', 'win32'), undefined);
+assert.equal(packagePathFromArgs([executable, 'C:\\null\0.workpack'], 'C:\\', 'win32'), undefined);
+assert.equal(squirrelEvent([executable, '--squirrel-firstrun']), undefined);
+assert.equal(squirrelEvent([executable, '--squirrel-uninstall']), '--squirrel-uninstall');
+const registration = associationOperations(executable, null);
+assert.equal(registration.length, 5);
+assert.ok(registration.every(operation => operation[1].startsWith('HKCU\\Software\\Classes\\')));
+assert.ok(registration.some(operation => operation.includes(`"${executable}" "%1"`)));
+assert.equal(associationOperations(executable, 'OtherApp.Package').length, 4);
+assert.ok(!registration.some(operation => operation.join(' ').includes('UserChoice')));
+assert.equal(removalOperations(WORKPACK_PROGID).length, 3);
+assert.equal(removalOperations('OtherApp.Package').length, 2);
+assert.ok(removalOperations(WORKPACK_PROGID).every(operation => operation[1].startsWith('HKCU\\Software\\Classes\\')));
+console.log('Windows 시작 인수·따옴표·HKCU 범위·다른 앱 기본 연결 보존: 14개 검사 통과(실제 레지스트리 변경 없음)');

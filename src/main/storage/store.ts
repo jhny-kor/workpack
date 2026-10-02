@@ -1,0 +1,74 @@
+import { DatabaseSync } from 'node:sqlite';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import path from 'node:path';
+import type { AppSettings, PublicSettings, Work, WorkDetail, Chunk, Credential, CredentialInput, WorkInput } from '../../shared/contracts';
+import { seal, unseal, redact } from './vault';
+import { migrateDatabase } from './migrations';
+import { decodeVector, encodeVector, type StoredVector } from './vectors';
+export interface KeyProtection {encrypt(text:string):Uint8Array;decrypt(bytes:Uint8Array):string;}
+export const DEFAULT_SETTINGS:AppSettings={baseUrl:'',model:'',embeddingProvider:'local',embeddingModel:'Xenova/multilingual-e5-small',setupComplete:false};
+export class Store {
+  readonly db:DatabaseSync; readonly key:Buffer;
+  constructor(readonly root:string,private protection:KeyProtection){
+    mkdirSync(root,{recursive:true,mode:0o700});const keyPath=path.join(root,'master.key');
+    if(existsSync(keyPath))this.key=Buffer.from(protection.decrypt(readFileSync(keyPath)),'base64');
+    else {this.key=randomBytes(32);writeFileSync(keyPath,protection.encrypt(this.key.toString('base64')),{flag:'wx',mode:0o600});}
+    if(this.key.length!==32)throw new Error('로컬 암호화 키를 열 수 없습니다.');
+    this.db=new DatabaseSync(path.join(root,'knowledge.sqlite'));
+    try { migrateDatabase(this.db,root);this.db.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;'); }
+    catch(error){this.db.close();throw error;}
+  }
+  close(){this.db.close();}
+  listWorks():Work[]{return (this.db.prepare('SELECT payload FROM works ORDER BY rowid DESC').all() as {payload:string}[]).map(r=>JSON.parse(r.payload).work);}
+  getWork(id:string):WorkDetail{const r=this.db.prepare('SELECT payload FROM works WHERE id=?').get(id) as {payload:string}|undefined;if(!r)throw new Error('업무를 찾을 수 없습니다.');return JSON.parse(r.payload);}
+  createWork(input:WorkInput):WorkDetail {
+    if(!input.title.trim())throw new Error('업무 이름을 입력하세요.');
+    const value:WorkDetail={work:{...input,id:randomUUID(),revision:0,updatedAt:new Date().toISOString()},steps:[],documents:[],confirmations:[],scenarios:[],credentials:[]};
+    this.saveWork(value);return value;
+  }
+  saveWork(detail:WorkDetail,invalidate=true){
+    detail.work.revision++;detail.work.updatedAt=new Date().toISOString();
+    if(invalidate)for(const s of detail.scenarios)if(s.status==='approved'&&s.sourceRevision<detail.work.revision){s.status='needs-review';delete s.outputCheck;}
+    this.db.prepare('INSERT INTO works VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload').run(detail.work.id,JSON.stringify(detail));
+  }
+  getSettings():PublicSettings {const row=this.db.prepare('SELECT payload,api_key FROM settings WHERE id=1').get() as {payload:string;api_key:Uint8Array|null}|undefined;return {...DEFAULT_SETTINGS,...(row?JSON.parse(row.payload):{}),hasApiKey:!!row?.api_key};}
+  saveSettings(input:AppSettings & {apiKey?:string}):PublicSettings {
+    const {apiKey,...settings}=input;const prior=this.db.prepare('SELECT api_key FROM settings WHERE id=1').get() as {api_key:Uint8Array|null}|undefined;
+    const encoded=apiKey===undefined?prior?.api_key??null:apiKey?seal(Buffer.from(apiKey),this.key):null;
+    this.db.prepare('INSERT INTO settings VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,api_key=excluded.api_key').run(JSON.stringify(settings),encoded);return this.getSettings();
+  }
+  apiKey():string {const r=this.db.prepare('SELECT api_key FROM settings WHERE id=1').get() as {api_key:Uint8Array|null}|undefined;return r?.api_key?unseal(r.api_key,this.key).toString():'';}
+  putAsset(workId:string,id:string,name:string,bytes:Uint8Array){this.db.prepare('INSERT INTO assets VALUES(?,?,?,?) ON CONFLICT(work_id,id) DO UPDATE SET cipher=excluded.cipher,name=excluded.name').run(id,workId,name,seal(bytes,this.key));}
+  deleteAsset(workId:string,id:string){this.db.prepare('DELETE FROM assets WHERE work_id=? AND id=?').run(workId,id);}
+  setIndexStatus(workId:string,status:WorkDetail['indexStatus']){const detail=this.getWork(workId);detail.indexStatus=status;this.db.prepare('UPDATE works SET payload=? WHERE id=?').run(JSON.stringify(detail),workId);}
+  getAsset(workId:string,id:string):{name:string;bytes:Buffer}{const r=this.db.prepare('SELECT name,cipher FROM assets WHERE work_id=? AND id=?').get(workId,id) as {name:string;cipher:Uint8Array}|undefined;if(!r)throw new Error('원본 자료를 찾을 수 없습니다.');return {name:r.name,bytes:unseal(r.cipher,this.key)};}
+  listAssets(workId:string){return (this.db.prepare('SELECT id,name,cipher FROM assets WHERE work_id=?').all(workId) as {id:string;name:string;cipher:Uint8Array}[]).map(r=>({id:r.id,name:r.name,bytes:unseal(r.cipher,this.key)}));}
+  putSecret(workId:string,id:string,secret:string){this.db.prepare('INSERT INTO secrets VALUES(?,?,?) ON CONFLICT(work_id,id) DO UPDATE SET cipher=excluded.cipher').run(id,workId,seal(Buffer.from(secret),this.key));}
+  reveal(workId:string,id:string):string{const r=this.db.prepare('SELECT cipher FROM secrets WHERE work_id=? AND id=?').get(workId,id) as {cipher:Uint8Array}|undefined;if(!r)throw new Error('인증정보를 찾을 수 없습니다.');return unseal(r.cipher,this.key).toString();}
+  secrets(workId:string):string[]{return (this.db.prepare('SELECT cipher FROM secrets WHERE work_id=?').all(workId) as {cipher:Uint8Array}[]).map(r=>unseal(r.cipher,this.key).toString());}
+  sanitize(workId:string,text:string){return redact(text,[this.apiKey(),...this.secrets(workId)]);}
+  chunks(workId:string):Chunk[]{return (this.db.prepare('SELECT id,document_id,text,location,vector,provenance FROM chunks WHERE work_id=?').all(workId) as {id:string;document_id:string;text:string;location:string;vector:StoredVector;provenance:string|null}[]).map(r=>({id:r.id,documentId:r.document_id,text:r.text,location:r.location,...(r.vector?{vector:decodeVector(r.vector)}:{}),...(r.provenance?{provenance:JSON.parse(r.provenance)}:{})}));}
+  chunkTexts(workId:string):Chunk[]{return (this.db.prepare('SELECT id,document_id,text,location,provenance FROM chunks WHERE work_id=?').all(workId) as {id:string;document_id:string;text:string;location:string;provenance:string|null}[]).map(r=>({id:r.id,documentId:r.document_id,text:r.text,location:r.location,...(r.provenance?{provenance:JSON.parse(r.provenance)}:{})}));}
+  deleteChunks(workId:string,documentId:string){const old=this.db.prepare('SELECT id FROM chunks WHERE work_id=? AND document_id=?').all(workId,documentId) as {id:string}[];for(const r of old)this.db.prepare('DELETE FROM chunk_search WHERE id=?').run(r.id);this.db.prepare('DELETE FROM chunks WHERE work_id=? AND document_id=?').run(workId,documentId);}
+  replaceChunks(workId:string,documentId:string,chunks:Chunk[]){
+    this.db.exec('BEGIN');try{const old=this.db.prepare('SELECT id FROM chunks WHERE work_id=? AND document_id=?').all(workId,documentId) as {id:string}[];for(const r of old)this.db.prepare('DELETE FROM chunk_search WHERE id=?').run(r.id);this.db.prepare('DELETE FROM chunks WHERE work_id=? AND document_id=?').run(workId,documentId);
+      for(const c of chunks){this.db.prepare('INSERT INTO chunks VALUES(?,?,?,?,?,?,?)').run(c.id,workId,documentId,c.text,c.location,encodeVector(c.vector),c.provenance?JSON.stringify(c.provenance):null);this.db.prepare('INSERT INTO chunk_search VALUES(?,?,?)').run(c.id,workId,c.text);}this.db.exec('COMMIT');
+    }catch(e){this.db.exec('ROLLBACK');throw e;}
+  }
+  putCredential(workId:string,input:CredentialInput):WorkDetail {
+    if(!input.system.trim())throw new Error('시스템명을 입력하세요.');const detail=this.getWork(workId),id=input.id??randomUUID();
+    if(input.id&&!detail.credentials.some(c=>c.id===id))throw new Error('인증정보를 찾을 수 없습니다.');
+    const previous=detail.credentials.find(c=>c.id===id);
+    const item:Credential={id,system:input.system,username:input.username,note:redact(input.note,[input.secret]),updatedAt:new Date().toISOString(),...(previous?.attachments?{attachments:previous.attachments}:{}),...(input.expiresAt!==undefined?{expiresAt:input.expiresAt}:{}),...(input.deviceBound!==undefined?{deviceBound:input.deviceBound}:{})};
+    this.putSecret(workId,id,input.secret);detail.credentials=detail.credentials.filter(c=>c.id!==id).concat(item);
+    const clean=(value:string)=>this.sanitize(workId,value);
+    for(const field of ['title','purpose','owner','cycle','inputs','outputs','systems'] as const)if(detail.work[field]!==undefined)detail.work[field]=clean(detail.work[field]!);
+    for(const step of detail.steps)for(const field of ['title','description','inputs','outputs','system'] as const)if(step[field]!==undefined)step[field]=clean(step[field]!);
+    for(const d of detail.documents){d.markdown=clean(d.markdown);if(d.error)d.error=clean(d.error);}
+    const grouped=new Map<string,Chunk[]>();for(const c of this.chunkTexts(workId)){const group=grouped.get(c.documentId)??[];group.push({...c,text:clean(c.text),location:clean(c.location),vector:undefined,...(c.provenance?{provenance:{...c.provenance,breadcrumb:c.provenance.breadcrumb.map(clean)}}:{})});grouped.set(c.documentId,group);}for(const [source,chunks] of grouped)this.replaceChunks(workId,source,chunks);
+    for(const q of detail.confirmations){q.question=clean(q.question);q.answer=clean(q.answer);q.assignee=clean(q.assignee);}
+    for(const s of detail.scenarios){s.title=clean(s.title);s.condition=clean(s.condition);s.content=clean(s.content);if(s.approvedBy)s.approvedBy=clean(s.approvedBy);if(s.sources)s.sources=s.sources.map(c=>({...c,name:clean(c.name),text:clean(c.text),location:clean(c.location)}));}
+    delete detail.embedding;this.saveWork(detail);return detail;
+  }
+}

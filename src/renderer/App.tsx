@@ -1,0 +1,178 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { CircleCheck, Folder, House, KeyRound, MessageSquare, Package, Search, SlidersHorizontal, BookOpen, TriangleAlert } from 'lucide-react';
+import type { Bootstrap, WorkDetail } from '../shared/contracts';
+import { CtxR, type Ctx, type View } from './ctx';
+import { errMsg, resolveApi } from './util';
+import { Note } from './ui';
+import { Home, SearchScreen, Docs, Confirm } from './screens1';
+import { Manual, Vault, Transfer, Settings } from './screens2';
+import { Onboarding } from './onboarding';
+
+const NAV: { group: string; items: { v: View; label: string; icon: typeof House }[] }[] = [
+  { group: '업무 수행', items: [{ v: 'home', label: '업무 홈', icon: House }, { v: 'search', label: '검색·질문', icon: Search }, { v: 'manual', label: '상황별 매뉴얼', icon: BookOpen }] },
+  { group: '업무 정리', items: [{ v: 'docs', label: '문서함', icon: Folder }, { v: 'confirm', label: '추가 확인', icon: MessageSquare }, { v: 'vault', label: '계정·인증정보', icon: KeyRound }] },
+  { group: '넘겨주기·받기', items: [{ v: 'transfer', label: '업무 이관', icon: Package }] },
+];
+
+export default function App() {
+  const [{ api, preview }] = useState(resolveApi);
+  const [boot, setBoot] = useState<Bootstrap | null>(null);
+  const [detail, setDetailRaw] = useState<WorkDetail | null>(null);
+  const [view, setView] = useState<View>('home');
+  const [onboard, setOnboard] = useState(false);
+  const [onboardingStart, setOnboardingStart] = useState(1);
+  const [error, setError] = useState('');
+  const [manualFilter, setManualFilter] = useState('');
+  const [focusConfirm, setFocusConfirm] = useState('');
+  const [focusDoc, setFocusDoc] = useState('');
+  const [focusScenario, setFocusScenario] = useState('');
+  const [loading, setLoading] = useState(true);
+  const activeWork = useRef<string | null>(null);
+  const knownWorks = useRef(new Set<string>());
+  const selection = useRef(0);
+
+  const load = useCallback(async (): Promise<Bootstrap | null> => {
+    try {
+      const b = await api.bootstrap();
+      b.works.forEach(w => knownWorks.current.add(w.id));
+      setBoot(b);
+      setError('');
+      return b;
+    } catch (e) {
+      setError(errMsg(e));
+      return null;
+    }
+  }, [api]);
+
+  const selectWork = useCallback(async (id: string) => {
+    const token = ++selection.current;
+    activeWork.current = id;
+    try {
+      const next = await api.getWork(id);
+      if (selection.current !== token || activeWork.current !== id) return;
+      setDetailRaw(next);
+      setError('');
+    } catch (e) {
+      if (selection.current === token) setError(errMsg(e));
+    }
+  }, [api]);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const b = await load();
+      if (!alive) return;
+      if (b) {
+        if (b.works.length === 0 || !b.settings.setupComplete) { setOnboardingStart(b.settings.setupComplete ? 4 : b.settings.setupStep ?? 1); setOnboard(true); }
+        else if (b.pendingPackages?.length) setView('transfer');
+        if (b.works.length > 0) await selectWork(b.works[0].id);
+      }
+      setLoading(false);
+    })();
+    return () => { alive = false; };
+  }, [load, selectWork]);
+
+  useEffect(() => window.workpackEvents?.onPackageOpen(request => {
+    setBoot(prior => prior ? { ...prior, pendingPackages: [...(prior.pendingPackages ?? []).filter(item => item.id !== request.id), request] } : prior);
+    setView('transfer');
+  }), []);
+
+  const setDetail = useCallback((d: WorkDetail) => {
+    const differentExistingWork = knownWorks.current.has(d.work.id) && activeWork.current !== null && activeWork.current !== d.work.id;
+    knownWorks.current.add(d.work.id);
+    if (!differentExistingWork) {
+      activeWork.current = d.work.id;
+      selection.current++;
+      setDetailRaw(prior => prior?.work.id === d.work.id && prior.work.revision > d.work.revision ? prior : d);
+    }
+    setBoot((b) => (b ? { ...b, works: b.works.some((w) => w.id === d.work.id) ? b.works.map((w) => (w.id === d.work.id ? d.work : w)) : [...b.works, d.work] } : b));
+  }, []);
+
+  const ctx: Ctx = useMemo(() => ({
+    api, preview, settings: boot?.settings ?? null, checks: boot?.checks ?? [], pendingPackages: boot?.pendingPackages ?? [], works: boot?.works ?? [], detail, setDetail, selectWork,
+    reload: async () => { await load(); }, view, go: (v) => { if (!detail || activeWork.current === detail.work.id) setView(v); }, manualFilter, setManualFilter, focusConfirm, setFocusConfirm, focusDoc, setFocusDoc, focusScenario, setFocusScenario,
+  }), [api, preview, boot, detail, setDetail, selectWork, load, view, manualFilter, focusConfirm, focusDoc, focusScenario]);
+
+  const banner = preview && (
+    <div className="preview-banner" role="status">
+      <span>디자인 미리보기 · 예시 데이터</span>
+      <span style={{ fontWeight: 400 }}>Electron 연결이 없어 합성 데이터만 표시합니다. 실제 AI 연결·파일 저장은 수행되지 않습니다.</span>
+      <button className="btn sm" onClick={() => { setOnboardingStart(1); setOnboard((v) => !v); }}>{onboard ? '업무 화면 보기' : '첫 실행 화면 보기'}</button>
+    </div>
+  );
+
+  if (loading) return <div className="shell">{banner}<p style={{ padding: 24 }} role="status">불러오는 중입니다…</p></div>;
+  if (!boot && error) return <main style={{padding:32}}><h1>앱을 시작하지 못했습니다</h1><Note tone="fail">{error}</Note><button className="btn" onClick={() => window.location.reload()}>다시 시작</button></main>;
+
+  if (onboard || !detail) {
+    return (
+      <CtxR.Provider value={ctx}>
+        <div className="shell">
+          {banner}
+          <div className="titlebar"><span className="logo" aria-hidden="true">W</span><b>WorkPack</b><span className="sub">/</span><span>처음 설정</span></div>
+          {error && <div style={{ padding: '8px 14px' }}><Note tone="fail">{error}</Note></div>}
+          <Onboarding initialStep={onboardingStart} onDone={(d) => { if (d) { activeWork.current = d.work.id; setDetail(d); } void load().then(next => { setView(next?.pendingPackages?.length ? 'transfer' : 'home'); }); setOnboard(false); }} />
+        </div>
+      </CtxR.Provider>
+    );
+  }
+
+  const s = boot?.settings;
+  const processing = detail.documents.filter((d) => d.status === 'pending' || d.status === 'processing').length;
+  const pending = detail.confirmations.filter((c) => c.status === 'pending').length;
+  const configured = !!(s && s.baseUrl && s.model && s.hasApiKey);
+  const screens: Record<View, ReactElement> = {
+    home: <Home />, search: <SearchScreen />, docs: <Docs />, confirm: <Confirm />, manual: <Manual />, vault: <Vault />, transfer: <Transfer />, settings: <Settings />,
+  };
+
+  return (
+    <CtxR.Provider value={ctx} key={detail.work.id}>
+      <div className="shell">
+        {banner}
+        <header className="titlebar"><span className="logo" aria-hidden="true">W</span><b>WorkPack</b><span className="sub">/</span><span>{detail.work.title}</span></header>
+        <div className="body">
+          <nav className="nav" aria-label="주 메뉴">
+            <div className="work-select">
+              <span id="ws">현재 업무</span>
+              <select aria-labelledby="ws" value={detail.work.id} onChange={(e) => { void selectWork(e.target.value); }}>
+                {ctx.works.map((w) => <option key={w.id} value={w.id}>{w.title}</option>)}
+              </select>
+              <button className="btn sm" style={{marginTop:8}} onClick={()=>{setOnboardingStart(4);setOnboard(true);}}>새 업무 / 가져오기</button>
+            </div>
+            {NAV.map((g) => (
+              <div key={g.group}>
+                <div className="nav-group">{g.group}</div>
+                {g.items.map((it) => (
+                  <button key={it.v} className="nav-item" aria-label={it.label} aria-current={view === it.v ? 'page' : undefined} onClick={() => setView(it.v)}>
+                    <it.icon size={18} aria-hidden="true" />
+                    <span className="grow">{it.label}</span>
+                    {it.v === 'docs' && processing > 0 && <span className="badge info">처리 중 {processing}</span>}
+                    {it.v === 'confirm' && pending > 0 && <span className="badge warn">확인 필요 {pending}</span>}
+                  </button>
+                ))}
+              </div>
+            ))}
+            <div className="nav-foot">
+              <div className="ai-state">
+                {configured ? <CircleCheck size={18} color="#17663F" aria-hidden="true" /> : <TriangleAlert size={18} color="#8A4B00" aria-hidden="true" />}
+                <div>
+                  <b>{configured ? '사내 AI 설정됨 · 연결 미확인' : '사내 AI 미설정'}</b>
+                  <small>답변 {s?.model || '모델 미지정'} · 검색 {s?.embeddingProvider === 'internal' ? '사내 모델' : '로컬 모델'}</small>
+                </div>
+              </div>
+              <button className="nav-item" aria-current={view === 'settings' ? 'page' : undefined} onClick={() => setView('settings')}>
+                <SlidersHorizontal size={18} aria-hidden="true" />설정
+              </button>
+            </div>
+          </nav>
+          {view === 'search' ? screens.search : (
+            <main className="main" key={view}>
+              {error && <Note tone="fail">{error}</Note>}
+              {screens[view]}
+            </main>
+          )}
+        </div>
+      </div>
+    </CtxR.Provider>
+  );
+}

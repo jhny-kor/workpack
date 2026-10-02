@@ -1,0 +1,5 @@
+동봉 글꼴은 사용자가 제공한 WorkPack 디자인 시안의 IBM Plex Sans KR 및 IBM Plex Mono 자산입니다. 외부 글꼴 서버를 호출하지 않습니다.
+
+IBM Plex 원본 저작권과 SIL Open Font License 1.1은 같은 폴더 LICENSE.txt에 변경 없이 포함합니다. 라이선스 원문은 법적 고지를 보존하기 위해 번역하거나 수정하지 않았습니다.
+
+공식 원본: https://github.com/IBM/plex/blob/master/LICENSE.txt

@@ -1,0 +1,67 @@
+export type ConfirmationStatus = 'pending' | 'answered' | 'reviewed';
+export type ScenarioStatus = 'draft' | 'approved' | 'needs-review';
+export interface AppSettings {baseUrl:string;model:string;embeddingProvider:'local'|'internal';embeddingModel:string;embeddingBaseUrl?:string;caPath?:string;setupComplete:boolean;setupStep?:1|2|3|4;}
+export interface PublicSettings extends AppSettings {hasApiKey:boolean;}
+export interface Work {id:string;title:string;purpose:string;owner:string;cycle:string;inputs?:string;outputs?:string;systems?:string;revision:number;updatedAt:string;}
+export interface WorkStep {title:string;description:string;inputs?:string;outputs?:string;system?:string;}
+export type DocumentErrorCode = 'password-required'|'drm'|'unsupported'|'corrupt'|'ocr-unavailable'|'ocr-failed'|'empty'|'cancelled'|'unknown';
+export interface DocumentParseInfo {parser:'kordoc'|'workpack-text';version:string;format:string;sourceSha256:string;parsedAt:string;blockCount:number;pageMode?:'layout'|'section';options:Record<string,string|number|boolean>;warnings:{code:string;message:string;page?:number}[];}
+export interface DocumentImage {id:string;name:string;mimeType:string;bytes:number;sha256:string;sourceName?:string;}
+export interface Document {id:string;name:string;status:'pending'|'processing'|'ready'|'review-needed'|'failed';error?:string;errorCode?:DocumentErrorCode;markdown:string;pages?:number;createdAt:string;secretReviewRequired:boolean;parseInfo?:DocumentParseInfo;irAssetId?:string;images?:DocumentImage[];}
+export interface DocumentStructure {documentId:string;parseInfo?:DocumentParseInfo;blocks:unknown[];metadata:Record<string,unknown>;images:DocumentImage[];legacy:boolean;}
+export interface Citation {id:string;documentId:string;name:string;location:string;text:string;score?:number;sourceType?:'document'|'confirmation'|'scenario';sourceId?:string;}
+export interface Chunk {id:string;documentId:string;text:string;location:string;vector?:number[];provenance?:{blockRange:[number,number];breadcrumb:string[];page?:number;pageMode?:'layout'|'section';charRange:[number,number]};}
+export interface Confirmation {id:string;question:string;assignee:string;answer:string;status:ConfirmationStatus;updatedAt:string;}
+export interface Scenario {id:string;title:string;condition:string;content:string;status:ScenarioStatus;approvedBy?:string;approvedAt?:string;sourceRevision:number;sources?:Citation[];templateId?:string;outputCheck?:{validated:boolean;previewed:boolean;checkedAt:string};}
+export interface CredentialAttachment {id:string;name:string;bytes:number;sha256:string;}
+export interface Credential {id:string;system:string;username:string;note:string;updatedAt:string;expiresAt?:string;deviceBound?:boolean;attachments?:CredentialAttachment[];}
+export interface WorkDetail {work:Work;steps:WorkStep[];documents:Document[];confirmations:Confirmation[];scenarios:Scenario[];credentials:Credential[];indexStatus?:{state:'ready'|'pending'|'failed';message:string};embedding?:{fingerprint:string;provider:'local'|'internal';model:string;dimensions:number};}
+export interface Operation {kind:'documents'|'index'|'export'|'import'|'chat'|'connection';status:'idle'|'running'|'done'|'cancelled'|'failed';completed:number;total?:number;file?:string;message?:string;}
+export interface EmbeddingCheck {ok:boolean;provider:'local'|'internal';model:string;dimensions?:number;fallback:boolean;message:string;}
+export interface WorkInput {title:string;purpose:string;owner:string;cycle:string;inputs?:string;outputs?:string;systems?:string;}
+export interface CredentialInput {id?:string;system:string;username:string;note:string;secret:string;preserveSecret?:boolean;expiresAt?:string;deviceBound?:boolean;}
+export interface Answer {text:string;citations:Citation[];gaps:string[];mode:'ai'|'keyword';}
+export interface RuntimeCheck {name:string;ready:boolean;detail:string;}
+export interface PackageOpenRequest {id:string;name:string;}
+export interface Bootstrap {settings:PublicSettings;works:Work[];checks:RuntimeCheck[];platform:string;pendingPackages?:PackageOpenRequest[];}
+export interface WorkPackApi {
+  bootstrap():Promise<Bootstrap>;
+  saveSettings(settings:AppSettings & {apiKey?:string}):Promise<PublicSettings>;
+  testConnection(settings:AppSettings & {apiKey?:string}):Promise<{ok:boolean;message:string;models:string[]}>;
+  testEmbedding(settings:AppSettings & {apiKey?:string}):Promise<EmbeddingCheck>;
+  createWork(input:WorkInput):Promise<WorkDetail>;
+  duplicateWork(id:string):Promise<WorkDetail>;
+  updateWork(id:string,input:WorkInput & {steps:WorkStep[]}):Promise<WorkDetail>;
+  generateMissingQuestions(id:string):Promise<WorkDetail>;
+  getWork(id:string):Promise<WorkDetail>;
+  loadSampleWork():Promise<WorkDetail>;
+  addDocuments(id:string,paths?:string[]):Promise<WorkDetail>;
+  addDocumentFolder(id:string):Promise<WorkDetail>;
+  deleteDocument(id:string,documentId:string):Promise<WorkDetail>;
+  replaceDocument(id:string,documentId:string):Promise<WorkDetail>;
+  retryDocument(id:string,documentId:string,options?:{password?:string}):Promise<WorkDetail>;
+  getOperation(id?:string):Promise<Operation>;
+  cancelOperation(id?:string):Promise<void>;
+  reviewDocument(id:string,documentId:string,redactions:string[]):Promise<WorkDetail>;
+  openDocument(id:string,documentId:string):Promise<void>;
+  getDocumentStructure(id:string,documentId:string):Promise<DocumentStructure>;
+  getDocumentImage(id:string,documentId:string,imageId:string):Promise<{dataUrl:string;mimeType:string;name:string}>;
+  search(id:string,query:string):Promise<Citation[]>;
+  ask(id:string,query:string):Promise<Answer>;
+  saveConfirmation(id:string,input:Omit<Confirmation,'id'|'updatedAt'> & {id?:string}):Promise<WorkDetail>;
+  saveScenario(id:string,input:Omit<Scenario,'id'|'sourceRevision'> & {id?:string}):Promise<WorkDetail>;
+  generateScenario(id:string,title:string,condition:string,options?:{templateId?:string;sourceIds?:string[]}):Promise<WorkDetail>;
+  previewScenario(id:string,scenarioId:string):Promise<{markdown:string;validated:boolean;message:string}>;
+  exportScenario(id:string,scenarioId:string,format:'md'|'hwpx'):Promise<{path:string}|null>;
+  saveCredential(id:string,input:CredentialInput):Promise<WorkDetail>;
+  attachCredentialFiles(id:string,credentialId:string):Promise<WorkDetail>;
+  exportCredentialFile(id:string,credentialId:string,attachmentId:string):Promise<{path:string}|null>;
+  removeCredentialFile(id:string,credentialId:string,attachmentId:string):Promise<WorkDetail>;
+  revealCredential(id:string,credentialId:string):Promise<string>;
+  exportWork(id:string,password:string):Promise<{path:string;warnings:string[]}|null>;
+  importWork(password:string,requestId?:string):Promise<WorkDetail|null>;
+  dismissPackage(requestId:string):Promise<void>;
+  rebuildIndex(id:string):Promise<WorkDetail>;
+}
+export const WORKPACK_METHODS = ['bootstrap','saveSettings','testConnection','testEmbedding','createWork','duplicateWork','updateWork','generateMissingQuestions','getWork','loadSampleWork','addDocuments','addDocumentFolder','deleteDocument','replaceDocument','retryDocument','getOperation','cancelOperation','reviewDocument','openDocument','getDocumentStructure','getDocumentImage','search','ask','saveConfirmation','saveScenario','generateScenario','previewScenario','exportScenario','saveCredential','attachCredentialFiles','exportCredentialFile','removeCredentialFile','revealCredential','exportWork','importWork','dismissPackage','rebuildIndex'] as const satisfies readonly (keyof WorkPackApi)[];
+declare global {interface Window {workpack?:WorkPackApi;workpackFiles?:{paths(files:File[]):string[]};workpackEvents?:{onPackageOpen(callback:(request:PackageOpenRequest)=>void):()=>void};}}
