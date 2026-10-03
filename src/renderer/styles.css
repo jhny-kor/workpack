@@ -153,3 +153,18 @@ a { color: var(--pri); font-weight: 600; text-decoration: none; }
   .src { width: 380px; }
   .main { padding: 20px 20px 32px; }
 }
+
+/* polish */
+.ai-state small, .lead { word-break: keep-all; }
+.io-head { display: flex; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 600; }
+.conf-row { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; align-items: start; }
+.conf-row > svg { margin-top: 2px; }
+.inline-link { margin-left: 6px; text-decoration: underline; text-underline-offset: 2px; }
+.tabs button { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tabs button .tab-loc { opacity: .8; }
+.paper.md p + p { margin-top: 6px; }
+.paper.md .md-h { font-weight: 700; color: var(--ink); margin-top: 14px; }
+.paper.md .md-h:first-child { margin-top: 0; }
+.paper.md .md-h1 { font-size: 17px; }
+.paper.md .md-h2 { font-size: 15.5px; }
+.paper.quote { background: #F4F8FD; border: 1px solid #9DB5D6; border-left: 3px solid var(--pri); }

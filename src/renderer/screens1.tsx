@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { ArrowRight, ExternalLink, Flag, Link2, Plus, Send } from 'lucide-react';
+import { ArrowDown, ArrowRight, ArrowUp, Copy, ExternalLink, Flag, Link2, MessageSquarePlus, MessageSquareText, Package, Pencil, Plus, Send, TriangleAlert } from 'lucide-react';
 import type { Answer, Confirmation, Document, WorkDetail } from '../shared/contracts';
 import { useCtx } from './ctx';
-import { Badge, Busy, DocBadge, Field, Modal, Note, useRun } from './ui';
+import { Badge, Busy, DocBadge, Field, MdText, Modal, Note, useRun } from './ui';
 import { CONFIRMATION_LABEL, SCENARIO_LABEL, docExt, fmtDate, fmtDateTime, similarConfirmations, summarize } from './util';
 import { IndexStatus, OperationStatus, SourceLink, WorkEditor } from './features';
 import { DocumentDetails, DocumentFailure } from './document-details';
@@ -67,12 +67,14 @@ export function Home() {
           </dl>
         </div>
         <div className="row">
-          <button className="btn" onClick={() => setEditing(true)}>업무 정보 편집</button>
-          <button className="btn" disabled={busy !== null} onClick={() => setCopying(true)}>업무 복제</button>
-          <button className="btn" disabled={busy !== null} onClick={() => run('missing', async () => { c.setDetail(await c.api.generateMissingQuestions(d.work.id)); c.setFocusConfirm(''); c.go('confirm'); })}>누락 정보 질문 만들기</button>
           <button className="btn" onClick={addDocs} disabled={busy !== null}><Busy on={busy === 'add'}><Plus size={17} aria-hidden="true" /></Busy>문서 추가</button>
-          <button className="btn" onClick={() => c.go('transfer')}>업무 이관</button>
+          <button className="btn" onClick={() => c.go('transfer')}><Package size={17} aria-hidden="true" />업무 이관</button>
         </div>
+      </div>
+      <div className="row" style={{ marginTop: -12 }}>
+        <button className="btn sm" onClick={() => setEditing(true)}><Pencil size={15} aria-hidden="true" />업무 정보 편집</button>
+        <button className="btn sm" disabled={busy !== null} onClick={() => setCopying(true)}><Copy size={15} aria-hidden="true" />업무 복제</button>
+        <button className="btn sm" disabled={busy !== null} onClick={() => run('missing', async () => { c.setDetail(await c.api.generateMissingQuestions(d.work.id)); c.setFocusConfirm(''); c.go('confirm'); })}><Busy on={busy === 'missing'}><MessageSquarePlus size={15} aria-hidden="true" /></Busy>누락 정보 질문 만들기</button>
       </div>
       {error && <Note tone="fail">{error}</Note>}
       {editing && <WorkEditor detail={d} onClose={() => setEditing(false)} />}
@@ -124,7 +126,7 @@ export function Home() {
             {d.work.systems && <p className="sub">사용 시스템 · {d.work.systems}</p>}
             <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0,1fr))', gap: 24 }}>
               <div>
-                <div className="sub" style={{ fontSize: 12.5, fontWeight: 600 }}>입력 자료 (문서함 {s.documents}건)</div>
+                <div className="sub io-head"><ArrowDown size={14} aria-hidden="true" />입력 자료 (문서함 {s.documents}건)</div>
                 {d.work.inputs && <p>{d.work.inputs}</p>}
                 <ul className="stack" style={{ marginTop: 8, gap: 6, fontSize: 14 }}>
                   {d.documents.slice(0, 4).map((x) => <li key={x.id} className="mono" style={{ fontSize: 13, overflowWrap: 'anywhere' }}>{x.name}</li>)}
@@ -132,7 +134,7 @@ export function Home() {
                 </ul>
               </div>
               <div>
-                <div className="sub" style={{ fontSize: 12.5, fontWeight: 600 }}>산출물 (승인된 매뉴얼 {s.approved}건)</div>
+                <div className="sub io-head"><ArrowUp size={14} aria-hidden="true" />산출물 (승인된 매뉴얼 {s.approved}건)</div>
                 {d.work.outputs && <p>{d.work.outputs}</p>}
                 <ul className="stack" style={{ marginTop: 8, gap: 6, fontSize: 14 }}>
                   {d.scenarios.filter((x) => x.status === 'approved').slice(0, 4).map((x) => <li key={x.id}>{x.title}</li>)}
@@ -165,11 +167,17 @@ export function Home() {
           {open.length === 0 ? <div className="empty">검토가 끝나지 않은 확인 항목이 없습니다.</div> : (
             <ul className="list">
               {open.map((x) => (
-                <li key={x.id} className="stack" style={{ gap: 4 }}>
-                  <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}>
-                    <b>{x.question}</b><Badge tone={confTone(x.status)}>{CONFIRMATION_LABEL[x.status]}</Badge>
+                <li key={x.id} className="conf-row">
+                  {x.status === 'pending' ? <TriangleAlert size={18} color="#8A4B00" aria-hidden="true" /> : <MessageSquareText size={18} color="#1D4F91" aria-hidden="true" />}
+                  <div className="stack" style={{ gap: 4, minWidth: 0 }}>
+                    <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'nowrap', alignItems: 'flex-start' }}>
+                      <b>{x.question}</b><Badge tone={confTone(x.status)}>{CONFIRMATION_LABEL[x.status]}</Badge>
+                    </div>
+                    <span style={{ fontSize: 13, color: '#475467' }}>
+                      {x.assignee ? `담당자 ${x.assignee} 지정` : '담당자 미지정'}{x.status === 'pending' ? ' · 아직 답변 없음' : ` · ${fmtDateTime(x.updatedAt)}`}
+                      {' '}<a href="#confirm" className="inline-link" onClick={(e) => { e.preventDefault(); c.setFocusConfirm(x.id); c.go('confirm'); }}>{x.status === 'answered' ? '답변 검토하기' : x.assignee ? '답변 입력' : '담당자 지정'}</a>
+                    </span>
                   </div>
-                  <span style={{ fontSize: 13, color: '#475467' }}>{x.assignee ? `담당자 ${x.assignee} 지정` : '담당자 미지정'}{x.status === 'pending' ? ' · 아직 답변 없음' : ` · ${fmtDateTime(x.updatedAt)}`}</span>
                 </li>
               ))}
             </ul>
@@ -290,7 +298,7 @@ export function SearchScreen() {
         <div className="src-head"><h2>원문 확인</h2></div>
         {cites.length > 0 && (
           <div className="tabs" role="tablist" aria-label="근거 목록">
-            {cites.map((ci, i) => <button key={ci.id} role="tab" aria-selected={sel === i} onClick={() => setSel(i)}>{i + 1} {ci.name}</button>)}
+            {cites.map((ci, i) => <button key={ci.id} role="tab" aria-selected={sel === i} title={`${ci.name} · ${ci.location}`} onClick={() => setSel(i)}><b>{i + 1}</b> {ci.name.replace(/\.[^.]+$/, '')}{ci.location && <span className="tab-loc"> · {ci.location}</span>}</button>)}
           </div>
         )}
         {cur ? (
@@ -300,7 +308,7 @@ export function SearchScreen() {
               <div style={{ fontSize: 13.5, color: '#475467' }}>{cur.location || '위치 정보를 확보하지 못했습니다'}</div>
               <div><Badge tone="info">원문 근거</Badge></div>
             </div>
-            <div className="src-body"><div className="paper" tabIndex={0} aria-label="원문 발췌">{cur.text}</div></div>
+            <div className="src-body"><MdText className="quote" aria-label="원문 발췌" text={cur.text} /></div>
             <div className="src-foot">
               {curDoc && <OpenOriginal doc={curDoc} />}
               <SourceLink source={cur} />
@@ -374,7 +382,7 @@ export function Docs() {
                   <div><button className="btn pri" type="submit" disabled={busy !== null || doc.status === 'failed' || doc.status === 'processing'}><Busy on={busy === 'rev'}>{red.trim() ? '값 가리고 검토 완료' : '담당자 수기 검토 완료'}</Busy></button></div>
                 </form>
               ) : doc.markdown ? (
-                <div><div className="sub" style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 6 }}>추출문</div><div className="paper" tabIndex={0} aria-label="추출문">{doc.markdown}</div></div>
+                <div><div className="sub" style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 6 }}>추출문</div><MdText aria-label="추출문" text={doc.markdown} /></div>
               ) : <div className="empty">표시할 추출문이 없습니다.</div>}
               <DocumentDetails key={`structure-${doc.id}-${doc.createdAt}-${doc.status}`} doc={doc} workId={d.work.id} />
               <div className="row"><OpenOriginal doc={doc} label="원본 외부 열기" /><button className="btn" disabled={busy !== null} onClick={() => setConfirmAction('replace')}>문서 교체</button><button className="btn" disabled={busy !== null} onClick={() => setConfirmAction('delete')}>문서 삭제</button></div>

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Copy, Eye, EyeOff, Plus } from 'lucide-react';
+import { Copy, Eye, EyeOff, Plus, Sparkles } from 'lucide-react';
 import type { AppSettings, Citation, Credential, Scenario, WorkDetail } from '../shared/contracts';
 import { SCENARIO_TEMPLATES } from '../shared/templates';
 import { useCtx } from './ctx';
-import { Badge, Busy, Field, Modal, Note, useRun } from './ui';
+import { Badge, Busy, Field, MdText, Modal, Note, useRun } from './ui';
 import { SCENARIO_LABEL, fmtDate, summarize } from './util';
 import { AiForm, SearchForm, type Draft } from './onboarding';
 import { IndexStatus, OperationStatus, PendingPackages, SourceLink } from './features';
@@ -88,7 +88,7 @@ function ScenarioEditor({ sc, onSaved }: { sc: Scenario | null; onSaved: (id:str
           {changed && <span className="sub" style={{ fontSize: 13 }}>저장한 뒤 출력할 수 있습니다.</span>}
         </>}
       </div>
-      {preview && <section className="stack" aria-label="출력 미리보기"><Note tone={preview.validated ? 'ok' : 'warn'}>{preview.message}</Note><div className="paper">{preview.markdown}</div><button className="btn sm" onClick={() => setPreview(null)}>미리보기 닫기</button></section>}
+      {preview && <section className="stack" aria-label="출력 미리보기"><Note tone={preview.validated ? 'ok' : 'warn'}>{preview.message}</Note><MdText text={preview.markdown} /><button className="btn sm" onClick={() => setPreview(null)}>미리보기 닫기</button></section>}
       {sc && (
         <div className="row" style={{ alignItems: 'flex-end', borderTop: '1px solid #E8ECF0', paddingTop: 14 }}>
           <div className="fld" style={{ flex: 1, minWidth: 200 }}>
@@ -126,7 +126,10 @@ export function Manual() {
     <>
       <div className="page-head">
         <div><h1>상황별 매뉴얼</h1><p className="lead">상황에 맞는 처리 방법을 정리합니다. 승인되기 전의 매뉴얼은 초안이며 확정된 절차가 아닙니다.</p></div>
-        <button className="btn pri" onClick={() => { setSel('new'); c.setFocusScenario(''); }}><Plus size={17} aria-hidden="true" />새 매뉴얼</button>
+        <div className="row">
+          {sel && <button className="btn" onClick={() => { setSel(null); c.setFocusScenario(''); }}><Sparkles size={17} aria-hidden="true" />AI로 초안 만들기</button>}
+          <button className="btn pri" onClick={() => { setSel('new'); c.setFocusScenario(''); }}><Plus size={17} aria-hidden="true" />새 매뉴얼</button>
+        </div>
       </div>
       {f && <div className="row"><Badge tone="info">‘{f}’ 단계 관련만 표시</Badge><button className="btn ghost sm" onClick={() => c.setManualFilter('')}>필터 해제</button></div>}
       {error && <Note tone="fail">{error}</Note>}
@@ -141,8 +144,10 @@ export function Manual() {
               ))}
             </ul>
           )}
+        </div>
+        {sel ? <ScenarioEditor key={sel} sc={cur} onSaved={setSel} /> : (
           <section className="card form" aria-label="AI 초안 만들기">
-            <h2 style={{ fontSize: 15 }}>AI로 초안 만들기</h2>
+            <div><h2 style={{ fontSize: 15 }}>AI로 초안 만들기</h2><p className="sub" style={{ fontSize: 13.5, marginTop: 4 }}>목록에서 매뉴얼을 고르면 편집 화면이 열립니다. 직접 쓰려면 [새 매뉴얼]을 누르세요.</p></div>
             <OperationStatus workId={d.work.id} active={busy === 'gen'} onCancel={invalidate} />
             <Field id="gt" label="제목"><input id="gt" value={gt} onChange={(e) => setGt(e.target.value)} /></Field>
             <Field id="gc" label="적용 상황" hint="사내 AI 연결이 필요합니다. 만들어진 초안은 검토 전 상태로 저장됩니다."><textarea id="gc" rows={3} value={gc} onChange={(e) => setGc(e.target.value)} /></Field>
@@ -156,8 +161,7 @@ export function Manual() {
             </fieldset>
             <div><button className="btn" onClick={gen} disabled={busy !== null || !gt.trim()}><Busy on={busy === 'gen'}>초안 생성</Busy></button></div>
           </section>
-        </div>
-        {sel ? <ScenarioEditor key={sel} sc={cur} onSaved={setSel} /> : <div className="empty">매뉴얼을 선택하거나 새로 만드세요.</div>}
+        )}
       </div>
     </>
   );

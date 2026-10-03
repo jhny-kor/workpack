@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type HTMLAttributes, type ReactNode } from 'react';
 import { CircleCheck, CircleX, Info, LoaderCircle, Pencil, TriangleAlert } from 'lucide-react';
 import type { Document } from '../shared/contracts';
 import { DOC_LABEL, errMsg } from './util';
@@ -84,4 +84,16 @@ export function useRun(options: { ignoreAfterUnmount?: boolean; cancelOnUnmount?
     }
   }
   return { busy, error, run, clear: () => setError(''), invalidate: () => { generation.current++; if (alive.current) setError('작업을 취소했습니다. 다시 실행할 수 있습니다.'); } };
+}
+
+/** 추출 마크다운을 읽기 좋게 표시합니다. ponytail: 제목·빈 줄만 처리하고 표·목록은 원문 그대로 둡니다. */
+export function MdText({ text, className = '', ...rest }: { text: string } & HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div className={`paper md ${className}`} tabIndex={0} {...rest}>
+      {text.split('\n').filter((l) => l.trim()).map((l, i) => {
+        const h = /^(#{1,6})\s+(.*)$/.exec(l);
+        return h ? <p key={i} className={`md-h md-h${Math.min(h[1].length, 3)}`}>{h[2]}</p> : <p key={i}>{l}</p>;
+      })}
+    </div>
+  );
 }
