@@ -23,6 +23,8 @@ export function verifyModelAssets(root: string): ModelManifest {
 function prepareModels(root: string, projectRoot: string): Promise<void> {
   return new Promise((resolveTask, reject) => {
     const child = spawn(process.execPath, [
+      // 회사 CA가 OS 신뢰 저장소에 등록된 빌드 PC에서도 TLS 검증을 유지합니다.
+      '--use-system-ca',
       resolve(projectRoot, 'node_modules/tsx/dist/cli.mjs'),
       resolve(projectRoot, 'scripts/prepare-models.ts'), '--download', '--root', root,
     ], { cwd: projectRoot, stdio: 'inherit', windowsHide: true, timeout: 20 * 60 * 1000 });

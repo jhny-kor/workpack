@@ -17,7 +17,7 @@
     "lint": "eslint src scripts tests",
     "package": "npm run build && electron-forge package",
     "make:windows": "tsx scripts/windows-build.ts",
-    "prepare:models": "tsx scripts/prepare-models.ts",
+    "prepare:models": "node --use-system-ca node_modules/tsx/dist/cli.mjs scripts/prepare-models.ts",
     "ensure:models": "tsx scripts/ensure-models.ts",
     "verify:bundle": "tsx scripts/verify-bundle.ts"
   },

@@ -65,6 +65,8 @@ powershell -ExecutionPolicy Bypass -File scripts/windows-build.ps1
 
 PowerShell 스크립트는 Windows PowerShell 5.1에서도 한글 소스를 올바르게 읽도록 UTF-8 BOM으로 저장합니다. 실행 중 Node/npm 입출력도 UTF-8로 맞추고 종료 시 기존 설정을 복원합니다. 이 다운로드는 설치 파일을 만드는 개발 PC에서만 수행하며 폐쇄망의 설치 EXE·앱은 외부 다운로드를 하지 않습니다.
 
+모델 다운로드는 운영체제의 신뢰 인증서를 함께 사용하여 회사 CA가 Windows에 등록된 환경을 지원합니다. `SELF_SIGNED_CERT_IN_CHAIN`이 계속되면 [회사 인증서 설정 안내](docs/윈도우빌드검증.md#회사-인증서가-있는-개발망)를 확인하세요.
+
 Mac의 성공한 테스트를 Windows 설치·오프라인 반입 성공으로 해석하지 않습니다.
 
 개발 도구는 인터넷이 되는 개발 환경에서 설치하고, Windows x64에서 최종 빌드·검증합니다. 설치 EXE에 앱 실행 환경·Kordoc·SQLite 엔진·OCR·소형 임베딩 모델을 모두 동봉합니다. 대상 PC에서는 Node.js, npm, Python, DB 서버, 모델을 따로 설치하지 않습니다. SQLite 업무 DB는 앱이 처음 업무를 만들거나 가져올 때 자동으로 생성합니다.

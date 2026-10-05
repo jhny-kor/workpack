@@ -12,6 +12,7 @@ const sha256 = (data: Uint8Array) => createHash('sha256').update(data).digest('h
 const files: ModelFile[] = [];
 interface HubInfo { sha: string; cardData?: { license?: string }; siblings: { rfilename: string; size?: number; lfs?: { sha256: string; size: number } }[] }
 async function getInfo(repo: string, revision: string): Promise<HubInfo> {
+  console.log(`모델 정보 확인: ${repo}`);
   const response = await fetch(`https://huggingface.co/api/models/${repo}/revision/${revision}?blobs=true`, { signal: AbortSignal.timeout(60_000) });
   if (!response.ok) throw new Error(`모델 정보 조회 실패: ${repo} ${response.status}`);
   return response.json() as Promise<HubInfo>;
@@ -67,4 +68,15 @@ const manifest: ModelManifest = { version: 1, model: LOCAL_MODEL, revision: MODE
 await writeFile(safeModelPath(root, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 console.log(`모델 준비 완료: ${files.length}개 파일. npm run verify:bundle로 무결성을 검사하세요.`);
 }
-void prepare().catch((error: unknown) => { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; });
+void prepare().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : error);
+  const cause = error instanceof Error ? error.cause : undefined;
+  if (cause && typeof cause === 'object' && 'code' in cause) {
+    const code = String(cause.code);
+    console.error(`연결 오류 코드: ${code}`);
+    if (['SELF_SIGNED_CERT_IN_CHAIN', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE'].includes(code)) {
+      console.error('회사 CA가 Windows 신뢰 저장소에 등록되어 있는지 확인하세요. 별도 PEM 파일은 NODE_EXTRA_CA_CERTS로 지정할 수 있습니다. 인증서 검증은 유지합니다.');
+    }
+  }
+  process.exitCode = 1;
+});

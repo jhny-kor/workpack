@@ -91,6 +91,25 @@ describe('Windows 빌드 전 모델 자동 준비', () => {
     expect(verifyModelAssets(root).files).toHaveLength(14);
   });
 
+  it('실제 준비 하위 프로세스에 시스템 CA 사용을 전달하고 TLS 검증을 유지한다', async () => {
+    const root = makeRoot(), projectRoot = makeRoot();
+    writeValidBundle(root);
+    const license = join(root, `${LOCAL_MODEL}/LICENSE`), contents = readFileSync(license, 'utf8');
+    rmSync(license);
+    const cli = join(projectRoot, 'node_modules/tsx/dist/cli.mjs');
+    mkdirSync(dirname(cli), { recursive: true });
+    // 모델 다운로드 대신 작은 파일만 복원합니다. 실제 Node 하위 프로세스는 실행합니다.
+    writeFileSync(cli, [
+      "import { writeFileSync } from 'node:fs';",
+      "if (!process.execArgv.includes('--use-system-ca')) throw new Error('system CA missing');",
+      "if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0') throw new Error('TLS verification disabled');",
+      `if (process.argv.at(-1) !== ${JSON.stringify(root)} || !process.argv.includes('--download')) throw new Error('preparation arguments missing');`,
+      `writeFileSync(${JSON.stringify(license)}, ${JSON.stringify(contents)});`,
+    ].join('\n'));
+    await expect(ensureModels({ root, projectRoot, log: silently() })).resolves.toEqual({ downloaded: true, files: 14 });
+    expect(verifyModelAssets(root).files).toHaveLength(14);
+  });
+
   it('정상 모델도 명시적인 새로 준비 옵션이면 준비를 수행한다', async () => {
     const root = makeRoot();
     writeValidBundle(root);
