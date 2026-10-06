@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import packageInfo from '../package.json';
 import { APP_DEVELOPER, APP_VERSION } from '../src/shared/app-info';
@@ -10,5 +11,16 @@ describe('프로그램 개발자 정보', () => {
     expect(APP_DEVELOPER).toBe('한국사회보장정보원 김지현');
     expect(APP_VERSION).toBe(packageInfo.version);
     expect(forge.makers[0].config.authors).toBe(APP_DEVELOPER);
+  });
+  it('프로젝트 라이선스와 저작권 고지가 지정한 정보와 일치한다', () => {
+    expect(packageInfo.license).toBe('Apache-2.0');
+    const lock = JSON.parse(readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8'));
+    expect(lock.packages[''].license).toBe(packageInfo.license);
+    const license = readFileSync(new URL('../LICENSE', import.meta.url), 'utf8');
+    expect(license).toContain('Version 2.0, January 2004');
+    expect(license).toContain('END OF TERMS AND CONDITIONS');
+    const notice = readFileSync(new URL('../NOTICE', import.meta.url), 'utf8');
+    expect(notice).toContain('Copyright 2026 jhny-kor');
+    expect(notice).toContain(APP_DEVELOPER);
   });
 });

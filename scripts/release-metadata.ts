@@ -102,6 +102,8 @@ export async function generateLicenseInventory(projectRoot: string, output: stri
   await visit(tree);
   // 실행 파일 밖에서도 관리자가 오프라인으로 열 수 있는 고지 및 사용설명서입니다.
   for (const [source, destination] of [
+    ['LICENSE', 'licenses/workpack/LICENSE'],
+    ['NOTICE', 'licenses/workpack/NOTICE'],
     ['resources/models/Xenova/multilingual-e5-small/LICENSE', 'licenses/models/embedding-LICENSE'],
     ['resources/models/kordoc/ppocr/LICENSE', 'licenses/models/ocr-LICENSE'],
     ['public/fonts/LICENSE.txt', 'licenses/fonts/LICENSE.txt'],
