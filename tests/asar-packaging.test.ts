@@ -40,7 +40,8 @@ describe('실제 ASAR 포장의 물리 워커와 실행 의존성', () => {
     const f = await archive();
     for (const file of files) {
       expect(existsSync(path.join(f.unpacked, file)), file).toBe(true);
-      expect(statFile(f.output, file).unpacked, file).toBe(true);
+      // ASAR 조회는 path.sep로 디렉터리를 나누므로 Windows에서는 역슬래시가 필요합니다.
+      expect(statFile(f.output, path.normalize(file)).unpacked, file).toBe(true);
       expect(readFileSync(path.join(f.unpacked, file))).toEqual(readFileSync(path.join(f.source, file)));
     }
   });
@@ -57,7 +58,7 @@ describe('실제 ASAR 포장의 물리 워커와 실행 의존성', () => {
   it('화면·preload·앱 진입점도 기존 ASAR 논리경로에서 읽을 수 있다', async () => {
     const f = await archive();
     for (const file of ['dist/main/app.cjs', 'dist/preload/index.cjs', 'dist/renderer/index.html']) {
-      expect(extractFile(f.output, file)).toEqual(readFileSync(path.join(f.source, file)));
+      expect(extractFile(f.output, path.normalize(file))).toEqual(readFileSync(path.join(f.source, file)));
     }
   });
 });
