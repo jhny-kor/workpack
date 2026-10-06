@@ -57,7 +57,9 @@ app.whenReady().then(async()=>{
     async openPlaintext(name,bytes){const r=await dialog.showMessageBox(win!,{type:'warning',buttons:['취소','원본 열기'],defaultId:0,cancelId:0,title:'원본 문서 열기',message:'외부 프로그램으로 열기 위해 원본 평문 사본을 이 PC에 만듭니다. 앱 종료 시 삭제를 시도하며, 외부 프로그램이 사용 중이면 다음 실행 때 재시도합니다.'});if(r.response!==1)return;
       const dir=path.join(plainRoot,randomUUID());mkdirSync(dir,{mode:0o700});const p=path.join(dir,path.basename(name).replace(/[<>:"/\\|?*]/g,'_'));writeFileSync(p,bytes,{flag:'wx',mode:0o600});const error=await shell.openPath(p);if(error)throw new Error('문서를 여는 프로그램을 찾을 수 없습니다.');}
   });
-  win=new BrowserWindow({width:1440,height:1024,minWidth:900,minHeight:650,title:'WorkPack',show:false,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
+  const icon=path.join(__dirname,'../renderer/workpack-icon.png');
+  if(process.platform==='darwin')app.dock?.setIcon(icon);
+  win=new BrowserWindow({width:1440,height:1024,minWidth:900,minHeight:650,title:'WorkPack',icon,show:false,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
   win.setMenuBarVisibility(false);win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',event=>event.preventDefault());win.webContents.session.setPermissionRequestHandler((_webContents,_permission,callback)=>callback(false));
   ipcMain.handle(CHANNEL,async(event,method:unknown,args:unknown)=>{
     if(event.sender!==win?.webContents||event.senderFrame!==win.webContents.mainFrame||typeof method!=='string'||!methods.includes(method as keyof WorkPackApi)||!Array.isArray(args)||args.length>4)throw new Error('허용되지 않은 앱 요청입니다.');

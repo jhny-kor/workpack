@@ -128,7 +128,7 @@ export default function App() {
       <CtxR.Provider value={ctx}>
         <div className="shell">
           {banner}
-          <div className="titlebar"><span className="logo" aria-hidden="true">W</span><b>WorkPack</b><span className="sub">/</span><span className="titlebar-context">처음 설정</span><small className="developer-credit">개발자 · {APP_DEVELOPER}</small></div>
+          <div className="titlebar"><img className="logo" src="./workpack-icon.png" alt="" /><b>WorkPack</b><span className="sub">/</span><span className="titlebar-context">처음 설정</span><small className="developer-credit">개발자 · {APP_DEVELOPER}</small></div>
           {error && <div style={{ padding: '8px 14px' }}><Note tone="fail">{error}</Note></div>}
           <Onboarding initialStep={onboardingStart} onDone={(d) => { if (d) { activeWork.current = d.work.id; setDetail(d); } void load().then(next => { setView(next?.pendingPackages?.length ? 'transfer' : 'home'); }); setOnboard(false); }} />
         </div>
@@ -148,7 +148,7 @@ export default function App() {
     <CtxR.Provider value={ctx} key={detail.work.id}>
       <div className="shell">
         {banner}
-        <header className="titlebar"><span className="logo" aria-hidden="true">W</span><b>WorkPack</b><span className="sub">/</span><span className="titlebar-context">{detail.work.title}</span><small className="developer-credit">개발자 · {APP_DEVELOPER}</small></header>
+        <header className="titlebar"><img className="logo" src="./workpack-icon.png" alt="" /><b>WorkPack</b><span className="sub">/</span><span className="titlebar-context">{detail.work.title}</span><small className="developer-credit">개발자 · {APP_DEVELOPER}</small></header>
         <div className="body">
           <nav className="nav" aria-label="주 메뉴">
             <div className="work-select">

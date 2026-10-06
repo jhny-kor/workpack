@@ -25,7 +25,7 @@ a { color: var(--pri); font-weight: 600; text-decoration: none; }
 .titlebar { flex: none; height: 36px; display: flex; align-items: center; gap: 10px; background: #E9EDF2; border-bottom: 1px solid var(--line); padding-left: 14px; font-size: 13px; }
 .titlebar-context { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .developer-credit { flex-shrink: 0; margin-left: auto; padding-right: 14px; white-space: nowrap; color: var(--sub); }
-.logo { width: 18px; height: 18px; border-radius: 4px; background: var(--pri); color: #fff; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.logo { width: 24px; height: 24px; flex-shrink: 0; object-fit: contain; }
 .body { flex: 1; min-height: 0; display: flex; }
 .nav { width: 248px; flex: none; background: #fff; border-right: 1px solid var(--line); padding: 16px 12px; display: flex; flex-direction: column; overflow-y: auto; }
 .work-select { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: #F8F9FB; }

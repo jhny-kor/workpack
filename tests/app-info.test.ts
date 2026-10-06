@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import packageInfo from '../package.json';
 import { APP_DEVELOPER, APP_VERSION } from '../src/shared/app-info';
@@ -11,6 +11,9 @@ describe('프로그램 개발자 정보', () => {
     expect(APP_DEVELOPER).toBe('한국사회보장정보원 김지현');
     expect(APP_VERSION).toBe(packageInfo.version);
     expect(forge.makers[0].config.authors).toBe(APP_DEVELOPER);
+    expect(existsSync(forge.packagerConfig.icon + '.ico')).toBe(true);
+    expect(existsSync(forge.packagerConfig.icon + '.icns')).toBe(true);
+    expect(forge.makers[0].config.setupIcon).toBe(forge.packagerConfig.icon + '.ico');
   });
   it('프로젝트 라이선스와 저작권 고지가 지정한 정보와 일치한다', () => {
     expect(packageInfo.license).toBe('Apache-2.0');

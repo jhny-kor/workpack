@@ -15,6 +15,10 @@ try {
   desktop=await _electron.launch({args:['.'],env,timeout:30000});
   let page=await desktop.firstWindow();page.on('pageerror',error=>errors.push(error.message));
   await expect(page.getByRole('heading',{name:'구성요소 확인',exact:true})).toBeVisible();
+  const icon=page.locator('.titlebar img.logo');
+  await expect(icon).toBeVisible();
+  await expect.poll(()=>icon.evaluate(image=>(image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  expect(await desktop.evaluate(({app,nativeImage})=>nativeImage.createFromPath(app.getAppPath()+'/dist/renderer/workpack-icon.png').isEmpty())).toBe(false);
   expect(await page.evaluate(()=>!!window.workpack)).toBe(true);
   expect(await desktop.evaluate(({app})=>app.getPath('userData'))).toBe(profile);
   const setupChecks=await page.evaluate(async()=>(await window.workpack!.bootstrap()).checks);

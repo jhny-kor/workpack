@@ -37,6 +37,9 @@ test('개발자 정보가 작은 창의 앱 상단과 설정 및 첫 설정에 �
   page.on('pageerror', error => failures.push(error.message));
   await page.setViewportSize({ width: 900, height: 650 });
   const credit = page.locator('.developer-credit');
+  const icon = page.locator('.titlebar img.logo');
+  await expect(icon).toBeVisible();
+  await expect.poll(() => icon.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
   await expect(credit).toHaveText('개발자 · 한국사회보장정보원 김지현');
   const box = await credit.boundingBox();
   expect(box).not.toBeNull();
@@ -48,6 +51,7 @@ test('개발자 정보가 작은 창의 앱 상단과 설정 및 첫 설정에 �
   await page.getByRole('button', { name: '첫 실행 화면 보기', exact: true }).click();
   await expect(page.getByRole('heading', { name: '구성요소 확인', exact: true })).toBeVisible();
   await expect(credit).toBeVisible();
+  await expect.poll(() => icon.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
   await expect(page.locator('vite-error-overlay')).toHaveCount(0);
   expect(failures).toEqual([]);
 });
