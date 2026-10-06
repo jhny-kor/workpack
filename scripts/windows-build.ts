@@ -5,11 +5,13 @@ import path from 'node:path';
 import {discoverCrtDirectory} from './windows-crt';
 import {hashFile,verifyReleaseManifest} from './release-metadata';
 import {ensureModels} from './ensure-models';
+import {ensureBuildRuntime} from './ensure-build-runtime';
 
 if(process.platform!=='win32'||process.arch!=='x64')throw new Error('Windows x64 개발 PC의 x64 Node에서만 설치 파일을 빌드합니다. Mac의 node_modules를 복사하지 말고 Windows에서 npm ci를 실행하세요.');
 if(Number(process.versions.node.split('.')[0])<24)throw new Error('빌드 검증에는 Node 24 이상이 필요합니다. 제품 사용자는 Node를 설치하지 않습니다.');
 // 모델·라이선스 누락을 긴 빌드/시험보다 먼저 해결합니다. 완비된 경우 네트워크를 사용하지 않습니다.
 const offline=process.argv.includes('--offline');
+await ensureBuildRuntime({root:process.cwd(),offline});
 await ensureModels({root:path.resolve('resources/models'),offline,refresh:process.argv.includes('--refresh-models')});
 const position=process.argv.indexOf('--crt-dir');
 const crtDirectory=position>=0?process.argv[position+1]:discoverCrtDirectory();
@@ -33,6 +35,7 @@ if(!existsSync(npmCli))throw new Error('npm 실행 경로를 찾지 못했습니
 function run(args:string[]){const result=spawnSync(process.execPath,args,{stdio:'inherit',cwd:process.cwd(),env:{...process.env,KORDOC_OFFLINE:'1',...(offline?{WORKPACK_BUILD_OFFLINE:'1'}:{})},timeout:20*60*1000});if(result.status!==0)throw new Error('Windows 빌드 단계가 실패했습니다. 이전 검증 산출물을 새 릴리스로 취급하지 마세요.');}
 run([npmCli,'run','typecheck']);run([npmCli,'run','lint']);run([npmCli,'run','build']);run([npmCli,'test']);
 run(['node_modules/tsx/dist/cli.mjs','scripts/windows-selfcheck.ts']);
+await ensureBuildRuntime({root:process.cwd(),offline});
 run(['node_modules/tsx/dist/cli.mjs','scripts/release-metadata.ts','--licenses']);
 run(['node_modules/tsx/dist/cli.mjs','scripts/verify-bundle.ts','--release']);
 run([npmCli,'exec','--','electron-forge','make','--platform','win32','--arch','x64']);

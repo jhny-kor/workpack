@@ -3,6 +3,12 @@
   "productName": "WorkPack",
   "version": "0.3.0",
   "private": true,
+  "allowScripts": {
+    "electron-winstaller@5.4.4": true,
+    "esbuild@0.28.2": true,
+    "onnxruntime-node@1.30.0": true,
+    "protobufjs@7.6.6": true
+  },
   "type": "module",
   "description": "폐쇄망 업무 인수인계 데스크톱 앱",
   "main": "dist/main/app.cjs",
@@ -19,6 +25,7 @@
     "make:windows": "tsx scripts/windows-build.ts",
     "prepare:models": "node --use-system-ca node_modules/tsx/dist/cli.mjs scripts/prepare-models.ts",
     "ensure:models": "tsx scripts/ensure-models.ts",
+    "ensure:build": "node --use-system-ca node_modules/tsx/dist/cli.mjs scripts/ensure-build-runtime.ts",
     "verify:bundle": "tsx scripts/verify-bundle.ts"
   },
   "dependencies": {

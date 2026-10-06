@@ -24,7 +24,7 @@ export async function safeExistingFile(root: string, relative: string): Promise<
   return file;
 }
 
-async function safeDestination(root: string, relative: string): Promise<string> {
+export async function safeDestination(root: string, relative: string): Promise<string> {
   validRelative(relative);const base = await realpath(root), destination = path.resolve(base, ...relative.split('/'));
   let directory = base;
   for (const segment of relative.split('/').slice(0, -1)) {

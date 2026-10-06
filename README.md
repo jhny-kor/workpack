@@ -47,6 +47,7 @@ Git 저장소에는 소스·문서·디자인·글꼴과 검증된 모델의 해
 
 ```sh
 npm ci
+npm run ensure:build
 npm run ensure:models
 npm run verify:bundle
 npm run build
@@ -57,7 +58,7 @@ npm start
 
 화면 흐름은 `npm run test:ui`, 실제 Electron·로컬 모델·암호화 금고의 재실행 시험은 `npm run test:desktop`입니다. 후자는 합성 자료와 별도 임시 사용자 프로필을 사용하고 시험 종료 후 해당 프로필만 삭제합니다.
 
-설치 파일은 Windows x64 개발 환경에서 다음 통합 진입점으로 준비합니다. 이 스크립트는 의존성 설치·모델 자동 준비와 해시 검증·Visual Studio CRT 탐색·빌드·테스트·설치 파일 생성을 연결합니다. 모델·OCR·라이선스 14개가 모두 정상이라면 모델 다운로드를 생략합니다. `-DownloadModels`는 명시적 재준비 옵션으로 유지합니다. 이미 개발 환경을 준비했다면 `npm run make:windows`를 직접 실행할 수 있습니다. 자세한 요건과 모델 다운로드 금지 옵션은 [윈도우 빌드 검증](docs/윈도우빌드검증.md)에 있습니다.
+설치 파일은 Windows x64 개발 환경에서 다음 통합 진입점으로 준비합니다. 기본 실행이 의존성 설치·승인된 설치 스크립트 실행·Electron 다운로드와 포장 캐시 준비·누락 ONNX 고지 복구·모델과 OCR 다운로드·해시 검증·CRT 탐색·빌드·테스트·EXE 생성을 연결합니다. 정상 구성요소는 재사용하며 별도 모델 ZIP을 받거나 압축을 풀 필요가 없습니다. 이미 개발 환경을 준비했다면 `npm run make:windows`로 같은 구성요소 준비를 실행할 수 있습니다. Node 24 이상과 정품 Visual Studio x64 CRT는 개발 PC의 선행 요건입니다. 자세한 요건은 [윈도우 빌드 검증](docs/윈도우빌드검증.md)에 있습니다.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/windows-build.ps1
@@ -65,7 +66,7 @@ powershell -ExecutionPolicy Bypass -File scripts/windows-build.ps1
 
 PowerShell 스크립트는 Windows PowerShell 5.1에서도 한글 소스를 올바르게 읽도록 UTF-8 BOM으로 저장합니다. 실행 중 Node/npm 입출력도 UTF-8로 맞추고 종료 시 기존 설정을 복원합니다. 이 다운로드는 설치 파일을 만드는 개발 PC에서만 수행하며 폐쇄망의 설치 EXE·앱은 외부 다운로드를 하지 않습니다.
 
-회사 인증서 설정 없이 모델을 준비하려면 [모델 오프라인 준비](docs/모델오프라인준비.md)의 ZIP을 소스에 합치고 `-Offline`으로 빌드하세요. 모델 서버에 접속하지 않고 파일 해시로 확인합니다. 온라인 다운로드가 필요한 경우 운영체제의 신뢰 인증서를 함께 사용하며 [회사 인증서 설정 안내](docs/윈도우빌드검증.md#회사-인증서가-있는-개발망)를 따릅니다.
+빌드 파일 다운로드는 Node 연결 → Windows 기본 다운로드 → 고정 SHA-256이 있는 파일의 해시 인증 대체 순으로 자동 처리합니다. 마지막 경로는 인증서 오류 60/77에만 적용하고 저장소·설치 패키지에 고정된 원본 해시와 다르면 사용하지 않습니다. 범용 API·npm 레지스트리·사내 AI의 인증서 검증을 전역으로 끄지 않습니다. 수동 모델 ZIP은 보조 자료로만 유지합니다.
 
 Mac의 성공한 테스트를 Windows 설치·오프라인 반입 성공으로 해석하지 않습니다.
 
