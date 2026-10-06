@@ -1,7 +1,8 @@
 export type ConfirmationStatus = 'pending' | 'answered' | 'reviewed';
 export type ScenarioStatus = 'draft' | 'approved' | 'needs-review';
 export interface AppSettings {baseUrl:string;model:string;embeddingProvider:'local'|'internal';embeddingModel:string;embeddingBaseUrl?:string;caPath?:string;setupComplete:boolean;setupStep?:1|2|3|4;}
-export interface PublicSettings extends AppSettings {hasApiKey:boolean;}
+export interface ConnectionCheck {state:'unverified'|'verified'|'failed';checkedAt?:string;}
+export interface PublicSettings extends AppSettings {hasApiKey:boolean;connectionCheck?:ConnectionCheck;}
 export interface Work {id:string;title:string;purpose:string;owner:string;cycle:string;inputs?:string;outputs?:string;systems?:string;revision:number;updatedAt:string;}
 export interface WorkStep {title:string;description:string;inputs?:string;outputs?:string;system?:string;}
 export type DocumentErrorCode = 'password-required'|'drm'|'unsupported'|'corrupt'|'ocr-unavailable'|'ocr-failed'|'empty'|'cancelled'|'unknown';

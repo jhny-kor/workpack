@@ -27,6 +27,10 @@ export class Service implements WorkPackApi {
   private operations=new Map<string,{state:Operation;controller:AbortController}>();
   private queuedIndexes=new Set<string>();
   private importIndexId?:string;
+  private connectionChecks=new Map<string,{state:'verified'|'failed';checkedAt:string}>();
+  private chatSettingsGeneration=0;
+  private chatSignature(settings:AppSettings,key:string){return createHash('sha256').update(JSON.stringify([settings.baseUrl,settings.model,settings.caPath??'',key])).digest('hex');}
+  private publicSettings(){const settings=this.store.getSettings();return {...settings,connectionCheck:this.connectionChecks.get(this.chatSignature(settings,this.store.apiKey()))??{state:'unverified' as const}};}
   constructor(readonly store:Store,private host:Host){}
   private begin(kind:Operation['kind'],id='',total?:number){if(this.operations.get(id)?.state.status==='running')throw new Error('이미 처리 중인 작업이 있습니다. 완료하거나 취소한 뒤 다시 시도하세요.');const operation={state:{kind,status:'running',completed:0,...(total!==undefined?{total}:{})} as Operation,controller:new AbortController()};this.operations.set(id,operation);return operation;}
   private cancelled(signal:AbortSignal){if(signal.aborted)throw new Error('작업을 취소했습니다.');}
@@ -34,7 +38,7 @@ export class Service implements WorkPackApi {
   async getOperation(id=''){const current=this.operations.get(id)?.state;if(id===''&&this.importIndexId&&current?.kind==='import'&&current.status==='running'){const index=this.operations.get(this.importIndexId)?.state;return {...(index??current),kind:'import' as const,status:'running' as const,message:'업무 가져오기는 저장되었습니다. '+(index?.status==='cancelled'?'검색 준비 취소를 마무리하고 있습니다.':index?.message??'이 PC의 검색 모델로 색인을 준비하고 있습니다.')};}return {...(current??{kind:'documents',status:'idle',completed:0})} as Operation;}
   async cancelOperation(id=''){this.operations.get(id)?.controller.abort();if(id===''&&this.importIndexId)this.operations.get(this.importIndexId)?.controller.abort();}
   private settingsSignature(){return createHash('sha256').update(JSON.stringify(this.store.getSettings())).update('\0').update(this.store.apiKey()).digest('hex');}
-  async bootstrap():Promise<Bootstrap>{return {settings:this.store.getSettings(),works:this.store.listWorks(),platform:this.host.platform,pendingPackages:this.host.pendingPackages?.()??[],checks:this.host.runtimeChecks?await this.host.runtimeChecks():[{name:'문서 변환',ready:true,detail:'Kordoc 동봉'},{name:'검색 데이터 저장소',ready:true,detail:'SQLite·FTS5'},{name:'로컬 의미검색',...getLocalModelStatus()},{name:'글자 인식',ready:process.env.KORDOC_OCR_READY==='1',detail:process.env.KORDOC_OCR_READY==='1'?'동봉 OCR 준비됨':'OCR 자산 준비 및 검증 필요'}]};}
+  async bootstrap():Promise<Bootstrap>{return {settings:this.publicSettings(),works:this.store.listWorks(),platform:this.host.platform,pendingPackages:this.host.pendingPackages?.()??[],checks:this.host.runtimeChecks?await this.host.runtimeChecks():[{name:'문서 변환',ready:true,detail:'Kordoc 동봉'},{name:'검색 데이터 저장소',ready:true,detail:'SQLite·FTS5'},{name:'로컬 의미검색',...getLocalModelStatus()},{name:'글자 인식',ready:process.env.KORDOC_OCR_READY==='1',detail:process.env.KORDOC_OCR_READY==='1'?'동봉 OCR 준비됨':'OCR 자산 준비 및 검증 필요'}]};}
   async saveSettings(input:AppSettings & {apiKey?:string}){
     object(input);
     for(const v of [input.baseUrl,input.model,input.embeddingModel])text(v);
@@ -43,15 +47,22 @@ export class Service implements WorkPackApi {
     if(input.caPath!==undefined)text(input.caPath);
     if(input.embeddingBaseUrl!==undefined)text(input.embeddingBaseUrl);
     if(input.setupStep!==undefined&&![1,2,3,4].includes(input.setupStep))throw new Error('설정 진행 단계가 올바르지 않습니다.');
-    return this.store.saveSettings({baseUrl:input.baseUrl,model:input.model,embeddingProvider:input.embeddingProvider,embeddingModel:input.embeddingProvider==='local'?LOCAL_MODEL:input.embeddingModel,setupComplete:input.setupComplete,...(input.setupStep!==undefined?{setupStep:input.setupStep}:{}),...(input.caPath!==undefined?{caPath:input.caPath}:{}),...(input.embeddingBaseUrl!==undefined?{embeddingBaseUrl:input.embeddingBaseUrl}:{}),...(input.apiKey!==undefined?{apiKey:input.apiKey}:{})});
+    const priorSignature=this.chatSignature(this.store.getSettings(),this.store.apiKey());
+    this.store.saveSettings({baseUrl:input.baseUrl,model:input.model,embeddingProvider:input.embeddingProvider,embeddingModel:input.embeddingProvider==='local'?LOCAL_MODEL:input.embeddingModel,setupComplete:input.setupComplete,...(input.setupStep!==undefined?{setupStep:input.setupStep}:{}),...(input.caPath!==undefined?{caPath:input.caPath}:{}),...(input.embeddingBaseUrl!==undefined?{embeddingBaseUrl:input.embeddingBaseUrl}:{}),...(input.apiKey!==undefined?{apiKey:input.apiKey}:{})});
+    const signature=this.chatSignature(this.store.getSettings(),this.store.apiKey()),checked=this.connectionChecks.get(signature);
+    if(signature!==priorSignature)this.chatSettingsGeneration++;
+    this.connectionChecks.clear();if(checked)this.connectionChecks.set(signature,checked);
+    return this.publicSettings();
   }
   async testConnection(input:AppSettings & {apiKey?:string}){
     object(input);for(const value of [input.baseUrl,input.model,input.embeddingModel])text(value);if(input.caPath!==undefined)text(input.caPath);
-    const key=input.apiKey===undefined?this.store.apiKey():text(input.apiKey),op=this.begin('connection','settings',2);
+    input={...input};
+    const key=input.apiKey===undefined?this.store.apiKey():text(input.apiKey),op=this.begin('connection','settings',2),signature=this.chatSignature(input,key),generation=this.chatSettingsGeneration;
+    this.connectionChecks.delete(signature);
     try{op.state.message='사내 채팅 모델 연결을 검사하고 있습니다.';await chat(input,key,'연결 검사입니다. 비밀값이나 업무 자료 없이 OK만 답하세요.','OK',op.controller.signal);this.cancelled(op.controller.signal);op.state.completed=1;
       let models:string[]=[];try{const r=await requestApi(input,key,'models',undefined,op.controller.signal) as {data?:{id?:string}[]};models=r.data?.map(x=>x.id).filter((x):x is string=>typeof x==='string')??[];}catch{this.cancelled(op.controller.signal);/* 모델 목록 미지원은 채팅 연결 실패와 별개입니다. */}
-      this.cancelled(op.controller.signal);op.state.completed=2;this.finish(op);return {ok:true,message:'선택한 사내 모델의 실제 응답을 확인했습니다.',models};
-    }catch(error){this.finish(op,error);throw error;}
+      this.cancelled(op.controller.signal);op.state.completed=2;this.finish(op);if(generation===this.chatSettingsGeneration)this.connectionChecks.set(signature,{state:'verified',checkedAt:new Date().toISOString()});return {ok:true,message:'선택한 사내 모델의 실제 응답을 확인했습니다.',models};
+    }catch(error){this.finish(op,error);if(!op.controller.signal.aborted&&generation===this.chatSettingsGeneration)this.connectionChecks.set(signature,{state:'failed',checkedAt:new Date().toISOString()});throw error;}
   }
   async testEmbedding(input:AppSettings & {apiKey?:string}):Promise<EmbeddingCheck>{object(input);const key=input.apiKey===undefined?this.store.apiKey():text(input.apiKey),op=this.begin('connection','settings',1);try{op.state.message='검색 모델 연결을 검사하고 있습니다.';const result=await this.embed(['업무 검색 연결 검사'],false,input,key,op.controller.signal);this.cancelled(op.controller.signal);if(!result.vectors[0]?.length||!result.vectors[0].every(Number.isFinite)||!result.vectors[0].some(n=>n!==0))throw new Error('검색 모델의 유효한 벡터 응답을 확인하지 못했습니다.');op.state.completed=1;this.finish(op);return {ok:true,provider:result.provider,model:result.model,dimensions:result.dimensions,fallback:result.fallback,message:result.fallback?'사내 임베딩 미지원 응답을 확인하여 동봉 로컬 모델로 검색합니다.':'검색 모델의 실제 응답을 확인했습니다.'};}catch(error){this.finish(op,error);throw error;}}
   private workInput(input:WorkInput){object(input);return {title:text(input.title),purpose:text(input.purpose),owner:text(input.owner),cycle:text(input.cycle),...(input.inputs!==undefined?{inputs:text(input.inputs)}:{}),...(input.outputs!==undefined?{outputs:text(input.outputs)}:{}),...(input.systems!==undefined?{systems:text(input.systems)}:{})};}

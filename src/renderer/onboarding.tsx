@@ -32,7 +32,7 @@ export function AiForm({ draft, setDraft, hasKey }: { draft: Draft; setDraft: Di
     } catch (e) {
       if (generation.current !== token) return;
       setSt('fail'); setMsg(errMsg(e));
-    } finally { running.current = false; }
+    } finally { running.current = false; await c.reload(); }
   };
   const rows = ['사내 API 주소 접속', '개인 API 키 확인', '채팅 모델 응답 확인'];
   const icon = (i: number) => {
