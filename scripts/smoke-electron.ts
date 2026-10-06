@@ -116,5 +116,13 @@ try {
   await receiver.evaluate(async({workId,credentialId,attachmentId})=>{await window.workpack!.exportCredentialFile(workId,credentialId,attachmentId);},transferred);
   expect(readFileSync(extracted)).toEqual(certificateBytes);expect(errors).toEqual([]);
   await receiver.screenshot({path:path.join(artifacts,'electron-restored-dashboard.png')});
+  await receiver.getByRole('button',{name:'업무 삭제',exact:true}).click();
+  const deleteDialog=receiver.getByRole('dialog',{name:'업무 삭제 확인'});
+  await deleteDialog.getByLabel('삭제할 업무 이름').fill('월말 정산 업무 · 예시 · 가져온 사본');
+  await deleteDialog.getByRole('button',{name:'영구 삭제',exact:true}).click();
+  await expect(receiver.getByLabel('업무 이름',{exact:true})).toBeVisible();
+  const afterDelete=await receiver.evaluate(async()=>(await window.workpack!.bootstrap()).works);
+  expect(afterDelete).toEqual([]);expect(readFileSync(extracted)).toEqual(certificateBytes);
+  console.log('실제 Electron UI·preload·IPC 업무 삭제 및 외부 인증서 출력 파일 보존 확인');
   const report={platform:process.platform,bridge:true,setupChecks,setupResume,embedding:indexed,docx:{parser:parsed.parseInfo?.parser,blocks:parsed.blocks.length,images:parsed.images.length,imageSize,sourceChecksumVerified:true},duplicate,restored,packageOpen:{event:'second-instance',preloadUiDelivered:true,openWhileRunning:true,requestDismissed:true,wrongPasswordRetained:true,successConsumed:true},independentProfileTransfer:true,structureRestored:transferred.structureRestored,imageRestored:transferred.imageRestored,certificateRestored:true,rendererErrors:errors,windowsInstallerVerified:false,windowsExplorerAssociationVerified:false,internalLlmVerified:false,artifacts};writeFileSync(path.join(artifacts,'native-smoke.json'),JSON.stringify(report,null,2));console.log(JSON.stringify(report));
 } finally {if(desktop)await desktop.close();for(const directory of profiles)rmSync(directory,{recursive:true,force:true});}

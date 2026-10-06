@@ -132,6 +132,7 @@ export function createPreviewApi(): WorkPackApi {
       return clone(d);
     },
     async updateWork(id, input) { await wait(); const d = get(id); const { steps, ...work } = input; d.work = { ...d.work, ...work, revision: d.work.revision + 1 }; d.steps = clone(steps); touch(d); return out(id); },
+    async deleteWork(id, expectedTitle) { await wait(); const d = get(id); if (expectedTitle !== d.work.title) throw new Error('삭제할 업무 이름을 정확히 입력하세요.'); if (operations.get(id)?.status === 'running') throw new Error('진행 중인 작업을 마친 뒤 삭제하세요.'); works.delete(id); operations.delete(id); },
     async duplicateWork(id) { await wait(); const d = out(id); d.work.id = nid('pv-work'); d.work.title += ' (복사본)'; d.work.revision = 1; touch(d); works.set(d.work.id, d); return clone(d); },
     async getWork(id) { await wait(100); return out(id); },
     async loadSampleWork() { await wait(); const s = seed().detail; s.work.id = nid('pv-work'); works.set(s.work.id, s); return clone(s); },

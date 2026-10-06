@@ -47,6 +47,8 @@ export function Home() {
   const { busy, error, run } = useRun();
   const [editing, setEditing] = useState(false);
   const [copying, setCopying] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteTitle, setDeleteTitle] = useState('');
   if (!d) return <NoWork />;
   const s = summarize(d);
   const recent = [...d.documents].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 4);
@@ -74,10 +76,20 @@ export function Home() {
       <div className="row" style={{ marginTop: -12 }}>
         <button className="btn sm" onClick={() => setEditing(true)}><Pencil size={15} aria-hidden="true" />업무 정보 편집</button>
         <button className="btn sm" disabled={busy !== null} onClick={() => setCopying(true)}><Copy size={15} aria-hidden="true" />업무 복제</button>
+        <button className="btn sm" disabled={busy !== null} onClick={() => { setDeleteTitle('');setDeleting(true); }}>업무 삭제</button>
         <button className="btn sm" disabled={busy !== null} onClick={() => run('missing', async () => { c.setDetail(await c.api.generateMissingQuestions(d.work.id)); c.setFocusConfirm(''); c.go('confirm'); })}><Busy on={busy === 'missing'}><MessageSquarePlus size={15} aria-hidden="true" /></Busy>누락 정보 질문 만들기</button>
       </div>
       {error && <Note tone="fail">{error}</Note>}
       {editing && <WorkEditor detail={d} onClose={() => setEditing(false)} />}
+      {deleting && <Modal title="업무 삭제 확인" onClose={() => { if (busy !== 'delete') setDeleting(false); }}>
+        <Note tone="warn">이 PC에 등록된 업무와 문서 원본·첨부·담당자 답변·매뉴얼·검색 색인·업무 인증정보를 삭제합니다. 앱에서 되돌릴 수 없습니다. 복구하려면 먼저 업무 이관에서 .workpack 파일로 내보내세요. 이미 내보낸 파일과 다른 업무·개인 API 설정은 삭제하지 않습니다.</Note>
+        <p>삭제 대상: <b>{d.work.title}</b></p>
+        <Field id="delete-work-title" label="삭제할 업무 이름"><input id="delete-work-title" value={deleteTitle} onChange={event => setDeleteTitle(event.target.value)} autoComplete="off" autoFocus disabled={busy === 'delete'} /></Field>
+        {error && <Note tone="fail">{error}</Note>}
+        <div className="row"><button className="btn" disabled={busy === 'delete'} onClick={() => setDeleting(false)}>취소</button>
+          <button className="btn danger" disabled={busy !== null || deleteTitle !== d.work.title} onClick={() => run('delete', async () => { await c.api.deleteWork(d.work.id, deleteTitle);await c.removeWork(d.work.id); })}><Busy on={busy === 'delete'}>영구 삭제</Busy></button>
+        </div>
+      </Modal>}
       {copying && <Modal title="업무 복제 확인" onClose={() => setCopying(false)}><Note>문서·확인 답변·매뉴얼·업무 인증정보를 별도 업무로 복제합니다. 원래 업무는 바뀌지 않으며 개인 AI API 키는 복제하지 않습니다.</Note><div className="row"><button className="btn" onClick={() => setCopying(false)}>취소</button><button className="btn pri" disabled={busy !== null} onClick={async () => { const copied = await run('copy', () => c.api.duplicateWork(d.work.id)); if (copied) { c.setDetail(copied); setCopying(false); } }}><Busy on={busy === 'copy'}>업무 복제 확인</Busy></button></div>{error && <Note tone="fail">{error}</Note>}</Modal>}
       <IndexStatus detail={d} />
       <OperationStatus workId={d.work.id} active={busy !== null} />

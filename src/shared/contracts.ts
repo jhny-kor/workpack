@@ -30,6 +30,7 @@ export interface WorkPackApi {
   testConnection(settings:AppSettings & {apiKey?:string}):Promise<{ok:boolean;message:string;models:string[]}>;
   testEmbedding(settings:AppSettings & {apiKey?:string}):Promise<EmbeddingCheck>;
   createWork(input:WorkInput):Promise<WorkDetail>;
+  deleteWork(id:string,expectedTitle:string):Promise<void>;
   duplicateWork(id:string):Promise<WorkDetail>;
   updateWork(id:string,input:WorkInput & {steps:WorkStep[]}):Promise<WorkDetail>;
   generateMissingQuestions(id:string):Promise<WorkDetail>;
@@ -63,5 +64,5 @@ export interface WorkPackApi {
   dismissPackage(requestId:string):Promise<void>;
   rebuildIndex(id:string):Promise<WorkDetail>;
 }
-export const WORKPACK_METHODS = ['bootstrap','saveSettings','testConnection','testEmbedding','createWork','duplicateWork','updateWork','generateMissingQuestions','getWork','loadSampleWork','addDocuments','addDocumentFolder','deleteDocument','replaceDocument','retryDocument','getOperation','cancelOperation','reviewDocument','openDocument','getDocumentStructure','getDocumentImage','search','ask','saveConfirmation','saveScenario','generateScenario','previewScenario','exportScenario','saveCredential','attachCredentialFiles','exportCredentialFile','removeCredentialFile','revealCredential','exportWork','importWork','dismissPackage','rebuildIndex'] as const satisfies readonly (keyof WorkPackApi)[];
+export const WORKPACK_METHODS = ['bootstrap','saveSettings','testConnection','testEmbedding','createWork','deleteWork','duplicateWork','updateWork','generateMissingQuestions','getWork','loadSampleWork','addDocuments','addDocumentFolder','deleteDocument','replaceDocument','retryDocument','getOperation','cancelOperation','reviewDocument','openDocument','getDocumentStructure','getDocumentImage','search','ask','saveConfirmation','saveScenario','generateScenario','previewScenario','exportScenario','saveCredential','attachCredentialFiles','exportCredentialFile','removeCredentialFile','revealCredential','exportWork','importWork','dismissPackage','rebuildIndex'] as const satisfies readonly (keyof WorkPackApi)[];
 declare global {interface Window {workpack?:WorkPackApi;workpackFiles?:{paths(files:File[]):string[]};workpackEvents?:{onPackageOpen(callback:(request:PackageOpenRequest)=>void):()=>void};}}

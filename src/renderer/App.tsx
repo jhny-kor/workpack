@@ -29,11 +29,13 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const activeWork = useRef<string | null>(null);
   const knownWorks = useRef(new Set<string>());
+  const deletedWorks = useRef(new Set<string>());
   const selection = useRef(0);
 
   const load = useCallback(async (): Promise<Bootstrap | null> => {
     try {
       const b = await api.bootstrap();
+      b.works = b.works.filter(work => !deletedWorks.current.has(work.id));
       b.works.forEach(w => knownWorks.current.add(w.id));
       setBoot(b);
       setError('');
@@ -45,6 +47,7 @@ export default function App() {
   }, [api]);
 
   const selectWork = useCallback(async (id: string) => {
+    if (deletedWorks.current.has(id)) return;
     const token = ++selection.current;
     activeWork.current = id;
     try {
@@ -78,6 +81,7 @@ export default function App() {
   }), []);
 
   const setDetail = useCallback((d: WorkDetail) => {
+    if (deletedWorks.current.has(d.work.id)) return;
     const differentExistingWork = knownWorks.current.has(d.work.id) && activeWork.current !== null && activeWork.current !== d.work.id;
     knownWorks.current.add(d.work.id);
     if (!differentExistingWork) {
@@ -88,10 +92,24 @@ export default function App() {
     setBoot((b) => (b ? { ...b, works: b.works.some((w) => w.id === d.work.id) ? b.works.map((w) => (w.id === d.work.id ? d.work : w)) : [...b.works, d.work] } : b));
   }, []);
 
+  const removeWork = useCallback(async (id: string) => {
+    deletedWorks.current.add(id);
+    setBoot(prior => prior ? { ...prior, works: prior.works.filter(work => work.id !== id) } : prior);
+    if (activeWork.current !== id) return;
+    selection.current++;
+    activeWork.current = null;
+    setOnboardingStart(4);
+    setDetailRaw(null);
+    setFocusDoc('');setFocusScenario('');setFocusConfirm('');setManualFilter('');setView('home');
+    const next = await load();
+    if (next?.works.length) await selectWork(next.works[0].id);
+    else { setOnboardingStart(4);setOnboard(true); }
+  }, [load, selectWork]);
+
   const ctx: Ctx = useMemo(() => ({
-    api, preview, settings: boot?.settings ?? null, checks: boot?.checks ?? [], pendingPackages: boot?.pendingPackages ?? [], works: boot?.works ?? [], detail, setDetail, selectWork,
+    api, preview, settings: boot?.settings ?? null, checks: boot?.checks ?? [], pendingPackages: boot?.pendingPackages ?? [], works: boot?.works ?? [], detail, setDetail, selectWork, removeWork,
     reload: async () => { await load(); }, view, go: (v) => { if (!detail || activeWork.current === detail.work.id) setView(v); }, manualFilter, setManualFilter, focusConfirm, setFocusConfirm, focusDoc, setFocusDoc, focusScenario, setFocusScenario,
-  }), [api, preview, boot, detail, setDetail, selectWork, load, view, manualFilter, focusConfirm, focusDoc, focusScenario]);
+  }), [api, preview, boot, detail, setDetail, selectWork, removeWork, load, view, manualFilter, focusConfirm, focusDoc, focusScenario]);
 
   const banner = preview && (
     <div className="preview-banner" role="status">

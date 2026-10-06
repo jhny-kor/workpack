@@ -22,6 +22,19 @@ export class Store {
   close(){this.db.close();}
   listWorks():Work[]{return (this.db.prepare('SELECT payload FROM works ORDER BY rowid DESC').all() as {payload:string}[]).map(r=>JSON.parse(r.payload).work);}
   getWork(id:string):WorkDetail{const r=this.db.prepare('SELECT payload FROM works WHERE id=?').get(id) as {payload:string}|undefined;if(!r)throw new Error('업무를 찾을 수 없습니다.');return JSON.parse(r.payload);}
+  deleteWork(id:string){
+    this.getWork(id);
+    this.db.exec('BEGIN IMMEDIATE');
+    try{
+      this.db.prepare('DELETE FROM chunk_search WHERE work_id=?').run(id);
+      // chunks 삭제 트리거가 contentless FTS5 보조 색인에도 삭제 토큰을 기록합니다.
+      this.db.prepare('DELETE FROM chunks WHERE work_id=?').run(id);
+      this.db.prepare('DELETE FROM assets WHERE work_id=?').run(id);
+      this.db.prepare('DELETE FROM secrets WHERE work_id=?').run(id);
+      this.db.prepare('DELETE FROM works WHERE id=?').run(id);
+      this.db.exec('COMMIT');
+    }catch(error){this.db.exec('ROLLBACK');throw error;}
+  }
   createWork(input:WorkInput):WorkDetail {
     if(!input.title.trim())throw new Error('업무 이름을 입력하세요.');
     const value:WorkDetail={work:{...input,id:randomUUID(),revision:0,updatedAt:new Date().toISOString()},steps:[],documents:[],confirmations:[],scenarios:[],credentials:[]};

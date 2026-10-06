@@ -13,6 +13,7 @@ export interface Ctx {
   detail: WorkDetail | null;
   setDetail: (d: WorkDetail) => void;
   selectWork: (id: string) => Promise<void>;
+  removeWork: (id: string) => Promise<void>;
   reload: () => Promise<void>;
   view: View;
   go: (v: View) => void;

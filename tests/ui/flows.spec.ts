@@ -31,6 +31,40 @@ async function fixtureBridge(page: Page, options: { setup?: boolean; pending?: b
   await page.reload();
 }
 test.beforeEach(async({page})=>{await page.goto('/');await expect(page.getByRole('heading',{name:'월말 정산 업무 (예시)',exact:true})).toBeVisible();});
+test('업무 삭제는 이름 확인과 취소를 지원하고 마지막 삭제 후 새 업무 등록으로 돌아간다', async ({ page }) => {
+  const errors: string[] = [];page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  await expect(page).toHaveTitle('WorkPack');
+  await expect(page.locator('vite-error-overlay')).toHaveCount(0);
+  await page.getByRole('button', { name: '업무 삭제', exact: true }).click();
+  let dialog = page.getByRole('dialog', { name: '업무 삭제 확인' });
+  await expect(dialog.getByRole('button', { name: '영구 삭제' })).toBeDisabled();
+  await dialog.getByLabel('삭제할 업무 이름').fill('다른 이름');
+  await expect(dialog.getByRole('button', { name: '영구 삭제' })).toBeDisabled();
+  await dialog.getByRole('button', { name: '취소' }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.getByRole('heading', { name: '월말 정산 업무 (예시)', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '업무 삭제', exact: true }).click();
+  dialog = page.getByRole('dialog', { name: '업무 삭제 확인' });
+  await dialog.getByLabel('삭제할 업무 이름').fill('월말 정산 업무 (예시)');
+  await expect(dialog.getByRole('button', { name: '영구 삭제' })).toBeEnabled();
+  await page.screenshot({ path: '/tmp/workpack-work-delete-confirm.png' });
+  await dialog.getByRole('button', { name: '영구 삭제' }).click();
+  await expect(page.getByRole('heading', { name: '월말 정산 업무 (예시)', exact: true })).not.toBeVisible();
+  await expect(page.getByLabel('업무 이름', { exact: true })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+test('업무 삭제 후 남아 있는 다른 업무를 선택한다', async ({ page }) => {
+  await page.getByRole('button', { name: '업무 복제', exact: true }).click();
+  await page.getByRole('dialog', { name: '업무 복제 확인' }).getByRole('button', { name: '업무 복제 확인', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '월말 정산 업무 (예시) (복사본)', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '업무 삭제', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '업무 삭제 확인' });
+  await dialog.getByLabel('삭제할 업무 이름').fill('월말 정산 업무 (예시) (복사본)');
+  await dialog.getByRole('button', { name: '영구 삭제' }).click();
+  await expect(page.getByRole('heading', { name: '월말 정산 업무 (예시)', exact: true })).toBeVisible();
+  await expect(page.getByRole('option', { name: '월말 정산 업무 (예시) (복사본)', exact: true })).toHaveCount(0);
+});
 test('시안 화면·검색 근거와 원문을 연결한다',async({page})=>{
   await expect(page.getByText('디자인 미리보기 · 예시 데이터',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:'검색·질문',exact:true}).click();await page.getByLabel('질문 입력').fill('금액 차이');await page.getByRole('button',{name:'질문하기',exact:true}).last().click();
