@@ -1,5 +1,5 @@
 import type {
-  Answer, AppSettings, Bootstrap, Citation, Confirmation, Credential, Document, Operation, PublicSettings, Scenario, Work, WorkDetail, WorkPackApi,
+  Answer, AppSettings, Bootstrap, Citation, Confirmation, Credential, Document, Operation, PublicSettings, QuestionRecord, Scenario, Work, WorkDetail, WorkPackApi,
 } from '../shared/contracts';
 import { SCENARIO_TEMPLATES } from '../shared/templates';
 
@@ -85,6 +85,7 @@ function find(d: WorkDetail, query: string): Citation[] {
 export function createPreviewApi(): WorkPackApi {
   const first = seed();
   const works = new Map<string, WorkDetail>([[first.detail.work.id, first.detail]]);
+  const questions = new Map<string, QuestionRecord[]>();
   const secrets: Record<string, string> = { ...first.secrets };
   let settings: PublicSettings = {
     baseUrl: 'https://ai-gateway.example/v1', model: '예시-모델-ID', embeddingProvider: 'local', embeddingModel: '예시-검색-모델',
@@ -132,8 +133,8 @@ export function createPreviewApi(): WorkPackApi {
       return clone(d);
     },
     async updateWork(id, input) { await wait(); const d = get(id); const { steps, ...work } = input; d.work = { ...d.work, ...work, revision: d.work.revision + 1 }; d.steps = clone(steps); touch(d); return out(id); },
-    async deleteWork(id, expectedTitle) { await wait(); const d = get(id); if (expectedTitle !== d.work.title) throw new Error('삭제할 업무 이름을 정확히 입력하세요.'); if (operations.get(id)?.status === 'running') throw new Error('진행 중인 작업을 마친 뒤 삭제하세요.'); works.delete(id); operations.delete(id); },
-    async duplicateWork(id) { await wait(); const d = out(id); d.work.id = nid('pv-work'); d.work.title += ' (복사본)'; d.work.revision = 1; touch(d); works.set(d.work.id, d); return clone(d); },
+    async deleteWork(id, expectedTitle) { await wait(); const d = get(id); if (expectedTitle !== d.work.title) throw new Error('삭제할 업무 이름을 정확히 입력하세요.'); if (operations.get(id)?.status === 'running') throw new Error('진행 중인 작업을 마친 뒤 삭제하세요.'); works.delete(id); operations.delete(id);questions.delete(id); },
+    async duplicateWork(id) { await wait(); const d = out(id); d.work.id = nid('pv-work'); d.work.title += ' (복사본)'; d.work.revision = 1; touch(d); works.set(d.work.id, d);questions.set(d.work.id, clone(questions.get(id) ?? [])); return clone(d); },
     async getWork(id) { await wait(100); return out(id); },
     async loadSampleWork() { await wait(); const s = seed().detail; s.work.id = nid('pv-work'); works.set(s.work.id, s); return clone(s); },
     async addDocuments(id) {
@@ -170,11 +171,14 @@ export function createPreviewApi(): WorkPackApi {
       const citations = find(get(id), query);
       const gaps = /기준|허용/.test(query) ? ['허용하는 차이의 기준은 예시 문서에서 찾지 못했습니다.'] : [];
       if (citations.length === 0 && gaps.length === 0) gaps.push('예시 문서에서 관련 내용을 찾지 못했습니다.');
-      return {
+      const answer: Answer = {
         text: citations.length ? `${PV} 실제 AI가 만든 답변이 아닙니다. 예시 문서에서 찾은 관련 문단을 근거로 표시합니다.` : '',
         citations, gaps, mode: 'keyword',
       };
+      questions.set(id, [{ id: nid('pv-question'), question: query, answer: clone(answer), createdAt: nowIso() }, ...(questions.get(id) ?? [])]);
+      return answer;
     },
+    async listQuestions(id) { await wait(100);get(id);return clone(questions.get(id) ?? []); },
     async saveConfirmation(id, input) {
       await wait();
       const d = get(id);

@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
-import type { AppSettings, PublicSettings, Work, WorkDetail, Chunk, Credential, CredentialInput, WorkInput } from '../../shared/contracts';
+import type { AppSettings, PublicSettings, Work, WorkDetail, Chunk, Credential, CredentialInput, WorkInput, QuestionRecord } from '../../shared/contracts';
 import { seal, unseal, redact } from './vault';
 import { migrateDatabase } from './migrations';
 import { decodeVector, encodeVector, type StoredVector } from './vectors';
@@ -31,6 +31,7 @@ export class Store {
       this.db.prepare('DELETE FROM chunks WHERE work_id=?').run(id);
       this.db.prepare('DELETE FROM assets WHERE work_id=?').run(id);
       this.db.prepare('DELETE FROM secrets WHERE work_id=?').run(id);
+      this.db.prepare('DELETE FROM question_history WHERE work_id=?').run(id);
       this.db.prepare('DELETE FROM works WHERE id=?').run(id);
       this.db.exec('COMMIT');
     }catch(error){this.db.exec('ROLLBACK');throw error;}
@@ -49,7 +50,9 @@ export class Store {
   saveSettings(input:AppSettings & {apiKey?:string}):PublicSettings {
     const {apiKey,...settings}=input;const prior=this.db.prepare('SELECT api_key FROM settings WHERE id=1').get() as {api_key:Uint8Array|null}|undefined;
     const encoded=apiKey===undefined?prior?.api_key??null:apiKey?seal(Buffer.from(apiKey),this.key):null;
-    this.db.prepare('INSERT INTO settings VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,api_key=excluded.api_key').run(JSON.stringify(settings),encoded);return this.getSettings();
+    this.db.prepare('INSERT INTO settings VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,api_key=excluded.api_key').run(JSON.stringify(settings),encoded);
+    if(apiKey)for(const work of this.listWorks())this.redactQuestions(work.id);
+    return this.getSettings();
   }
   apiKey():string {const r=this.db.prepare('SELECT api_key FROM settings WHERE id=1').get() as {api_key:Uint8Array|null}|undefined;return r?.api_key?unseal(r.api_key,this.key).toString():'';}
   putAsset(workId:string,id:string,name:string,bytes:Uint8Array){this.db.prepare('INSERT INTO assets VALUES(?,?,?,?) ON CONFLICT(work_id,id) DO UPDATE SET cipher=excluded.cipher,name=excluded.name').run(id,workId,name,seal(bytes,this.key));}
@@ -61,6 +64,13 @@ export class Store {
   reveal(workId:string,id:string):string{const r=this.db.prepare('SELECT cipher FROM secrets WHERE work_id=? AND id=?').get(workId,id) as {cipher:Uint8Array}|undefined;if(!r)throw new Error('인증정보를 찾을 수 없습니다.');return unseal(r.cipher,this.key).toString();}
   secrets(workId:string):string[]{return (this.db.prepare('SELECT cipher FROM secrets WHERE work_id=?').all(workId) as {cipher:Uint8Array}[]).map(r=>unseal(r.cipher,this.key).toString());}
   sanitize(workId:string,text:string){return redact(text,[this.apiKey(),...this.secrets(workId)]);}
+  sanitizeQuestion(workId:string,record:QuestionRecord):QuestionRecord {
+    const secrets=[this.apiKey(),...this.secrets(workId)],clean=(value:string)=>redact(value,secrets);
+    return {id:record.id,question:clean(record.question),createdAt:record.createdAt,answer:{text:clean(record.answer.text),mode:record.answer.mode,gaps:record.answer.gaps.map(clean),citations:record.answer.citations.map(c=>({...c,name:clean(c.name),text:clean(c.text),location:clean(c.location)}))}};
+  }
+  putQuestion(workId:string,record:QuestionRecord){this.getWork(workId);const safe=this.sanitizeQuestion(workId,record);this.db.prepare('INSERT INTO question_history VALUES(?,?,?)').run(safe.id,workId,seal(Buffer.from(JSON.stringify(safe)),this.key));}
+  listQuestions(workId:string):QuestionRecord[]{this.getWork(workId);return (this.db.prepare('SELECT cipher FROM question_history WHERE work_id=? ORDER BY rowid DESC').all(workId) as {cipher:Uint8Array}[]).map(row=>this.sanitizeQuestion(workId,JSON.parse(unseal(row.cipher,this.key).toString()) as QuestionRecord));}
+  private redactQuestions(workId:string){for(const record of this.listQuestions(workId))this.db.prepare('UPDATE question_history SET cipher=? WHERE work_id=? AND id=?').run(seal(Buffer.from(JSON.stringify(record)),this.key),workId,record.id);}
   chunks(workId:string):Chunk[]{return (this.db.prepare('SELECT id,document_id,text,location,vector,provenance FROM chunks WHERE work_id=?').all(workId) as {id:string;document_id:string;text:string;location:string;vector:StoredVector;provenance:string|null}[]).map(r=>({id:r.id,documentId:r.document_id,text:r.text,location:r.location,...(r.vector?{vector:decodeVector(r.vector)}:{}),...(r.provenance?{provenance:JSON.parse(r.provenance)}:{})}));}
   chunkTexts(workId:string):Chunk[]{return (this.db.prepare('SELECT id,document_id,text,location,provenance FROM chunks WHERE work_id=?').all(workId) as {id:string;document_id:string;text:string;location:string;provenance:string|null}[]).map(r=>({id:r.id,documentId:r.document_id,text:r.text,location:r.location,...(r.provenance?{provenance:JSON.parse(r.provenance)}:{})}));}
   deleteChunks(workId:string,documentId:string){const old=this.db.prepare('SELECT id FROM chunks WHERE work_id=? AND document_id=?').all(workId,documentId) as {id:string}[];for(const r of old)this.db.prepare('DELETE FROM chunk_search WHERE id=?').run(r.id);this.db.prepare('DELETE FROM chunks WHERE work_id=? AND document_id=?').run(workId,documentId);}
@@ -75,6 +85,7 @@ export class Store {
     const previous=detail.credentials.find(c=>c.id===id);
     const item:Credential={id,system:input.system,username:input.username,note:redact(input.note,[input.secret]),updatedAt:new Date().toISOString(),...(previous?.attachments?{attachments:previous.attachments}:{}),...(input.expiresAt!==undefined?{expiresAt:input.expiresAt}:{}),...(input.deviceBound!==undefined?{deviceBound:input.deviceBound}:{})};
     this.putSecret(workId,id,input.secret);detail.credentials=detail.credentials.filter(c=>c.id!==id).concat(item);
+    this.redactQuestions(workId);
     const clean=(value:string)=>this.sanitize(workId,value);
     for(const field of ['title','purpose','owner','cycle','inputs','outputs','systems'] as const)if(detail.work[field]!==undefined)detail.work[field]=clean(detail.work[field]!);
     for(const step of detail.steps)for(const field of ['title','description','inputs','outputs','system'] as const)if(step[field]!==undefined)step[field]=clean(step[field]!);

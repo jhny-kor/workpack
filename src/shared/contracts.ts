@@ -21,6 +21,7 @@ export interface EmbeddingCheck {ok:boolean;provider:'local'|'internal';model:st
 export interface WorkInput {title:string;purpose:string;owner:string;cycle:string;inputs?:string;outputs?:string;systems?:string;}
 export interface CredentialInput {id?:string;system:string;username:string;note:string;secret:string;preserveSecret?:boolean;expiresAt?:string;deviceBound?:boolean;}
 export interface Answer {text:string;citations:Citation[];gaps:string[];mode:'ai'|'keyword';}
+export interface QuestionRecord {id:string;question:string;answer:Answer;createdAt:string;}
 export interface RuntimeCheck {name:string;ready:boolean;detail:string;}
 export interface PackageOpenRequest {id:string;name:string;}
 export interface Bootstrap {settings:PublicSettings;works:Work[];checks:RuntimeCheck[];platform:string;pendingPackages?:PackageOpenRequest[];}
@@ -49,6 +50,7 @@ export interface WorkPackApi {
   getDocumentImage(id:string,documentId:string,imageId:string):Promise<{dataUrl:string;mimeType:string;name:string}>;
   search(id:string,query:string):Promise<Citation[]>;
   ask(id:string,query:string):Promise<Answer>;
+  listQuestions(id:string):Promise<QuestionRecord[]>;
   saveConfirmation(id:string,input:Omit<Confirmation,'id'|'updatedAt'> & {id?:string}):Promise<WorkDetail>;
   saveScenario(id:string,input:Omit<Scenario,'id'|'sourceRevision'> & {id?:string}):Promise<WorkDetail>;
   generateScenario(id:string,title:string,condition:string,options?:{templateId?:string;sourceIds?:string[]}):Promise<WorkDetail>;
@@ -64,5 +66,5 @@ export interface WorkPackApi {
   dismissPackage(requestId:string):Promise<void>;
   rebuildIndex(id:string):Promise<WorkDetail>;
 }
-export const WORKPACK_METHODS = ['bootstrap','saveSettings','testConnection','testEmbedding','createWork','deleteWork','duplicateWork','updateWork','generateMissingQuestions','getWork','loadSampleWork','addDocuments','addDocumentFolder','deleteDocument','replaceDocument','retryDocument','getOperation','cancelOperation','reviewDocument','openDocument','getDocumentStructure','getDocumentImage','search','ask','saveConfirmation','saveScenario','generateScenario','previewScenario','exportScenario','saveCredential','attachCredentialFiles','exportCredentialFile','removeCredentialFile','revealCredential','exportWork','importWork','dismissPackage','rebuildIndex'] as const satisfies readonly (keyof WorkPackApi)[];
+export const WORKPACK_METHODS = ['bootstrap','saveSettings','testConnection','testEmbedding','createWork','deleteWork','duplicateWork','updateWork','generateMissingQuestions','getWork','loadSampleWork','addDocuments','addDocumentFolder','deleteDocument','replaceDocument','retryDocument','getOperation','cancelOperation','reviewDocument','openDocument','getDocumentStructure','getDocumentImage','search','ask','listQuestions','saveConfirmation','saveScenario','generateScenario','previewScenario','exportScenario','saveCredential','attachCredentialFiles','exportCredentialFile','removeCredentialFile','revealCredential','exportWork','importWork','dismissPackage','rebuildIndex'] as const satisfies readonly (keyof WorkPackApi)[];
 declare global {interface Window {workpack?:WorkPackApi;workpackFiles?:{paths(files:File[]):string[]};workpackEvents?:{onPackageOpen(callback:(request:PackageOpenRequest)=>void):()=>void};}}

@@ -50,6 +50,8 @@ try {
   await page.screenshot({path:path.join(artifacts,'electron-dashboard.png')});
   await page.getByRole('button',{name:'검색·질문',exact:true}).click();await page.getByLabel('질문 입력').fill('정산 금액');await page.getByRole('button',{name:'질문하기',exact:true}).last().click();
   await expect(page.getByText('키워드 검색 결과 · AI 답변 아님',{exact:true})).toBeVisible();await expect(page.getByLabel('원문 발췌')).toContainText('금액');
+  const questionHistory=await page.evaluate(async(id)=>window.workpack!.listQuestions(id),workId);
+  expect(questionHistory).toHaveLength(1);expect(questionHistory[0].question).toBe('정산 금액');
   await page.screenshot({path:path.join(artifacts,'electron-search.png')});
   // 문서 변환·IR·이미지는 목이 아닌 실제 Kordoc 워커와 Electron 이미지 디코더입니다.
   const docxFixture=embeddedImageDocx(),docxFile=path.join(profile,'합성_구조이미지.docx');writeFileSync(docxFile,docxFixture.bytes);
@@ -89,6 +91,8 @@ try {
   // 설정된 앱에서 재시작·bootstrap 재호출 없이 이벤트만으로 가져오기 화면이 열려야 합니다.
   await desktop.evaluate(({app},file)=>{app.emit('second-instance',{},[process.execPath,file],process.cwd());},packageFile);
   await expect(reopened.getByRole('heading',{name:'업무 이관',exact:true})).toBeVisible();
+  const persistedQuestions=await reopened.evaluate(async(id)=>window.workpack!.listQuestions(id),workId);
+  expect(persistedQuestions).toHaveLength(1);expect(persistedQuestions[0].answer.text).toBe(questionHistory[0].answer.text);
   const runningRequest=await reopened.evaluate(async()=>(await window.workpack!.bootstrap()).pendingPackages?.[0]);expect(runningRequest?.name).toBe(path.basename(packageFile));
   await expect(reopened.getByLabel('가져올 업무 파일',{exact:true})).toHaveValue(runningRequest!.id);
   await reopened.screenshot({path:path.join(artifacts,'electron-package-open.png')});
@@ -111,6 +115,14 @@ try {
   await expect(receiver.getByRole('heading',{name:'월말 정산 업무 · 예시 · 가져온 사본',exact:true})).toBeVisible({timeout:30000});
   const transferred=await receiver.evaluate(async()=>{const b=await window.workpack!.bootstrap(),d=await window.workpack!.getWork(b.works[0].id),doc=d.documents.find(item=>item.name==='합성_구조이미지.docx');if(!doc)throw new Error('복원된 DOCX 자료가 없습니다.');const structure=await window.workpack!.getDocumentStructure(d.work.id,doc.id),image=await window.workpack!.getDocumentImage(d.work.id,doc.id,structure.images[0].id);return {workId:d.work.id,credentialId:d.credentials[0].id,attachmentId:d.credentials[0].attachments![0].id,documents:d.documents.length,secretMatches:await window.workpack!.revealCredential(d.work.id,d.credentials[0].id)==='synthetic-native-vault-secret',hasPersonalApiKey:b.settings.hasApiKey,pendingRequests:b.pendingPackages?.length??0,structureRestored:structure.blocks.length>0,imageRestored:image.dataUrl.startsWith('data:image/png;base64,')};});
   expect(transferred.secretMatches).toBe(true);expect(transferred.hasPersonalApiKey).toBe(false);expect(transferred.documents).toBe(2);expect(transferred.pendingRequests).toBe(0);expect(transferred.structureRestored).toBe(true);expect(transferred.imageRestored).toBe(true);expect(transferred.workId).not.toBe(workId);
+  const receivedQuestions=await receiver.evaluate(async(id)=>window.workpack!.listQuestions(id),transferred.workId);
+  expect(receivedQuestions).toHaveLength(1);expect(receivedQuestions[0].question).toBe('정산 금액');
+  await receiver.getByRole('button',{name:'검색·질문',exact:true}).click();
+  await receiver.getByText('이전 질문 1건',{exact:true}).click();
+  await receiver.getByRole('list',{name:'이전 질문 목록'}).getByRole('button',{name:/정산 금액/}).click();
+  await expect(receiver.getByText(/에 저장한 답변입니다/)).toBeVisible();
+  await receiver.screenshot({path:path.join(artifacts,'electron-question-history.png')});
+  await receiver.getByRole('button',{name:'업무 홈',exact:true}).click();
   const extracted=path.join(secondProfile,'복원인증서.pfx');
   await desktop.evaluate(({dialog},file)=>{dialog.showSaveDialog=async()=>({canceled:false,filePath:file});},extracted);
   await receiver.evaluate(async({workId,credentialId,attachmentId})=>{await window.workpack!.exportCredentialFile(workId,credentialId,attachmentId);},transferred);

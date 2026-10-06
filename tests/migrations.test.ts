@@ -96,4 +96,9 @@ describe('버전별 DB 업데이트와 복구', () => {
     expect(decodeVector('[0.25,1]')).toEqual([0.25, 1]);expect(decodeVector(encodeVector([1e100, 1e-100]))).toEqual([1e100, 1e-100]);
     expect(() => encodeVector([0, 0])).toThrow('형식');expect(() => encodeVector([Infinity])).toThrow('형식');expect(() => decodeVector(Buffer.from('bad'))).toThrow('저장 형식');
   });
+  it('v3 업무는 먼저 백업하고 빈 암호화 질문 저장소로 이행하며 기존 업무 revision을 유지한다',()=>{
+    const value=root(),initial=open(value),work=initial.createWork({title:'기존 업무',purpose:'보존',owner:'담당자',cycle:'매월'});initial.close();stores.splice(stores.indexOf(initial),1);
+    const old=new DatabaseSync(join(value,'knowledge.sqlite'));old.exec('DROP TABLE question_history; PRAGMA user_version=3;');old.close();const updated=open(value);
+    expect(updated.getWork(work.work.id)).toEqual(work);expect(updated.listQuestions(work.work.id)).toEqual([]);expect(updated.db.prepare('PRAGMA user_version').get()).toMatchObject({user_version:SCHEMA_VERSION});expect(readdirSync(join(value,'backups'))[0]).toContain('knowledge-v3-');
+  });
 });

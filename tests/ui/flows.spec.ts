@@ -31,6 +31,21 @@ async function fixtureBridge(page: Page, options: { setup?: boolean; pending?: b
   await page.reload();
 }
 test.beforeEach(async({page})=>{await page.goto('/');await expect(page.getByRole('heading',{name:'월말 정산 업무 (예시)',exact:true})).toBeVisible();});
+test('완료한 질문은 업무별 이전 질문 목록에서 화면 전환 후 다시 열 수 있다', async ({ page }) => {
+  const errors: string[] = [];page.on('pageerror', error => errors.push(error.message));
+  await page.getByRole('button', { name: '검색·질문', exact: true }).click();
+  await page.getByLabel('질문 입력').fill('금액 차이');
+  await page.getByRole('button', { name: '질문하기', exact: true }).last().click();
+  await expect(page.getByText('이전 질문 1건', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '업무 홈', exact: true }).click();
+  await page.getByRole('button', { name: '검색·질문', exact: true }).click();
+  await page.getByText('이전 질문 1건', { exact: true }).click();
+  await page.getByRole('list', { name: '이전 질문 목록' }).getByRole('button', { name: /금액 차이/ }).click();
+  await expect(page.getByLabel('원문 발췌')).toBeVisible();
+  await expect(page.getByText(/에 저장한 답변입니다/)).toBeVisible();
+  await page.screenshot({ path: '/tmp/workpack-question-history.png' });
+  expect(errors).toEqual([]);
+});
 test('업무 삭제는 이름 확인과 취소를 지원하고 마지막 삭제 후 새 업무 등록으로 돌아간다', async ({ page }) => {
   const errors: string[] = [];page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });

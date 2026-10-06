@@ -2,14 +2,14 @@ import {createHash,randomUUID} from 'node:crypto';
 import {mkdtempSync,rmSync} from 'node:fs';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
-import type {Chunk,Citation,Document,DocumentParseInfo,WorkDetail} from '../../shared/contracts';
+import type {Chunk,Citation,Document,DocumentParseInfo,WorkDetail,QuestionRecord} from '../../shared/contracts';
 import {Store} from '../storage/store';
 import {encodeVector} from '../storage/vectors';
 import {seal,unseal} from '../storage/vault';
 import {checkTransferCancelled,openWorkpack,writeWorkpack,type TransferHooks,type WorkpackEntry,type WorkpackSource} from './container';
 
 export interface TransferHost {saveFile(name:string,extension:string):Promise<string|null>;choosePackage():Promise<string|null>;}
-export const READER_VERSION='0.3.0';
+export const READER_VERSION='0.3.2';
 const json=(value:unknown)=>Buffer.from(JSON.stringify(value));
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/iu.test(value);
 const text=(value:unknown):string=>{if(typeof value!=='string')throw new Error('업무 데이터의 문자열 형식이 올바르지 않습니다.');return value;};
@@ -67,17 +67,17 @@ function validateCitation(detail:WorkDetail,citation:Citation,active:boolean):vo
 }
 
 export async function exportWork(store:Store,host:TransferHost,id:string,password:string,hooks:TransferHooks={}):Promise<{path:string;warnings:string[]}|null> {
-  text(password);checkTransferCancelled(hooks);const detail=store.getWork(id),chunks=store.chunks(id),secretRows=detail.credentials.map(c=>({id:c.id,secret:store.reveal(id,c.id)}));
+  text(password);checkTransferCancelled(hooks);const detail=store.getWork(id),chunks=store.chunks(id),questions=store.listQuestions(id),secretRows=detail.credentials.map(c=>({id:c.id,secret:store.reveal(id,c.id)}));
   const initialApiKey=store.apiKey(),revision=detail.work.revision;
   const guard=()=>{checkTransferCancelled(hooks);if(store.getWork(id).work.revision!==revision)throw new Error('내보내기 중 업무가 변경되었습니다. 다시 내보내세요.');};
-  const checkKey=(asset?:{id:string;name:string;bytes:Uint8Array})=>{guard();for(const key of new Set([initialApiKey,store.apiKey()].filter(Boolean)))if(containsKey({detail,chunks,secretRows},key)||asset&&(asset.id.includes(key)||asset.name.includes(key)||Buffer.from(asset.bytes.buffer,asset.bytes.byteOffset,asset.bytes.byteLength).includes(Buffer.from(key))))throw new Error('업무 자료 또는 인증정보에 현재 개인 API 키가 포함되어 내보내기를 중단했습니다. 원본을 수정하거나 개인 키가 없는 자료로 교체하세요.');};
+  const checkKey=(asset?:{id:string;name:string;bytes:Uint8Array})=>{guard();for(const key of new Set([initialApiKey,store.apiKey()].filter(Boolean)))if(containsKey({detail,chunks,questions,secretRows},key)||asset&&(asset.id.includes(key)||asset.name.includes(key)||Buffer.from(asset.bytes.buffer,asset.bytes.byteOffset,asset.bytes.byteLength).includes(Buffer.from(key))))throw new Error('업무 자료 또는 인증정보에 현재 개인 API 키가 포함되어 내보내기를 중단했습니다. 원본을 수정하거나 개인 키가 없는 자료로 교체하세요.');};
   checkKey();const target=await host.saveFile(detail.work.title.replace(/[<>:"/\\|?*]/gu,'_').slice(0,180)+'.workpack','workpack');if(!target)return null;checkKey();
   const warnings=detail.documents.filter(d=>d.status!=='ready').map(d=>d.name+': 미검토 또는 처리 실패').concat(detail.confirmations.filter(q=>q.status!=='reviewed').map(q=>q.question+': 추가 확인 필요'));
   for(const credential of detail.credentials){if(credential.deviceBound)warnings.push(credential.system+': 장치에 귀속된 인증정보는 파일을 옮겨도 다른 PC에서 사용되지 않을 수 있습니다. 재발급 또는 장치 등록을 확인하세요.');if(credential.expiresAt&&Number.isFinite(Date.parse(credential.expiresAt))&&Date.parse(credential.expiresAt)<Date.now())warnings.push(credential.system+': 인증정보 유효기간이 지났습니다. 갱신 여부를 확인하세요.');}
-  const manifest={formatVersion:2,schemaVersion:1,appVersion:READER_VERSION,minReaderVersion:READER_VERSION,workId:id,snapshotId:randomUUID(),revision,title:detail.work.title,owner:detail.work.owner,exportedAt:new Date().toISOString(),containsCredentials:!!detail.credentials.length,counts:{documents:detail.documents.length,questions:detail.confirmations.length,scenarios:detail.scenarios.length},unresolvedItems:warnings};
+  const manifest={formatVersion:2,schemaVersion:1,appVersion:READER_VERSION,minReaderVersion:READER_VERSION,workId:id,snapshotId:randomUUID(),revision,title:detail.work.title,owner:detail.work.owner,exportedAt:new Date().toISOString(),containsCredentials:!!detail.credentials.length,counts:{documents:detail.documents.length,questions:detail.confirmations.length,questionHistory:questions.length,scenarios:detail.scenarios.length},unresolvedItems:warnings};
   const metadata=store.db.prepare('SELECT id,name FROM assets WHERE work_id=?').all(id) as {id:string;name:string}[];
   function* entries():Generator<WorkpackSource> {
-      yield {name:'manifest.json',data:json(manifest)};yield {name:'knowledge.json',data:()=>json({detail,chunks})};
+      yield {name:'manifest.json',data:json(manifest)};yield {name:'knowledge.json',data:()=>{checkKey();return json({detail,chunks,questions});}};
       yield {name:'questions/questions.jsonl',data:()=>Buffer.from(detail.confirmations.map(q=>JSON.stringify(q)).join('\n'))};yield {name:'knowledge/confirmed.jsonl',data:()=>Buffer.from(detail.confirmations.filter(q=>q.status==='reviewed').map(q=>JSON.stringify(q)).join('\n'))};
       yield {name:'export-report.json',data:json({warnings,personalApiKeyIncluded:false,personalApiKeyCheck:'현재 설정 및 시작 시 개인 키를 업무 문자열·원본 바이트와 비교. 압축·인코딩된 원본 내부의 전수 탐지 보장은 아님'})};
       for(const asset of metadata){guard();yield {name:`sources/${asset.id}/${fileName(asset.name)}`,data:()=>{const value=store.getAsset(id,asset.id);try{checkKey({id:asset.id,...value});return value.bytes;}catch(error){value.bytes.fill(0);throw error;}}};}
@@ -96,11 +96,13 @@ export async function importWork(store:Store,host:TransferHost,password:string,h
     const required=(name:string)=>{const entry=files.get(name);if(!entry)throw new Error('업무 패키지에 필요한 파일이 없습니다: '+name);return entry;};
     const parse=(name:string):unknown=>{const bytes=archive.read(required(name));try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}finally{bytes.fill(0);}};
     const manifest=parse('manifest.json') as {schemaVersion:number;formatVersion:number;minReaderVersion:string;workId:string;snapshotId:string};object(manifest);versionSupported(manifest.minReaderVersion);
-    const data=parse('knowledge.json') as {detail:WorkDetail;chunks:Chunk[]};object(data);const d=data.detail;
+    const data=parse('knowledge.json') as {detail:WorkDetail;chunks:Chunk[];questions?:QuestionRecord[]};object(data);const d=data.detail;
     const keyData=parse('credentials/key.json') as {key:string};object(keyData);const vaultKey=createHash('sha256').update(text(keyData.key)).digest();let secretRows:{id:string;secret:string}[];const vault=archive.read(required('credentials/vault.enc'));
     try{const plaintext=unseal(vault,vaultKey);try{secretRows=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(plaintext));}finally{plaintext.fill(0);}}finally{vault.fill(0);vaultKey.fill(0);}
     if(![1,2].includes(manifest.formatVersion)||manifest.schemaVersion!==1||!uuid(manifest.workId)||!uuid(manifest.snapshotId)||!d?.work||d.work.id!==manifest.workId||!Number.isSafeInteger(d.work.revision)||d.work.revision<0||!Array.isArray(d.documents)||!Array.isArray(data.chunks)||!Array.isArray(d.confirmations)||!Array.isArray(d.scenarios)||!Array.isArray(d.credentials)||!Array.isArray(d.steps)||!Array.isArray(secretRows))throw new Error('지원하지 않거나 손상된 업무 스키마입니다.');
     if(!unique(d.documents)||!unique(d.confirmations)||!unique(d.scenarios)||!unique(d.credentials)||!unique(data.chunks)||!unique(secretRows))throw new Error('패키지 식별자가 중복되거나 잘못되었습니다.');
+    const questions=data.questions===undefined?[]:data.questions;if(!Array.isArray(questions)||!unique(questions))throw new Error('질문 기록 목록이 올바르지 않습니다.');
+    for(const record of questions){object(record);text(record.question);text(record.createdAt);if(!Number.isFinite(Date.parse(record.createdAt)))throw new Error('질문 기록 시간이 올바르지 않습니다.');object(record.answer);text(record.answer.text);if(!['ai','keyword'].includes(record.answer.mode)||!Array.isArray(record.answer.gaps)||!Array.isArray(record.answer.citations))throw new Error('질문 답변 기록 형식이 올바르지 않습니다.');for(const gap of record.answer.gaps)text(gap);for(const citation of record.answer.citations)validateCitation(d,citation,false);}
     for(const value of [d.work.title,d.work.purpose,d.work.owner,d.work.cycle,d.work.updatedAt])text(value);for(const value of [d.work.inputs,d.work.outputs,d.work.systems])if(value!==undefined)text(value);
     for(const step of d.steps){object(step);text(step.title);text(step.description);for(const value of [step.inputs,step.outputs,step.system])if(value!==undefined)text(value);}
     for(const doc of d.documents){documentName(doc.name);text(doc.markdown);text(doc.createdAt);if(doc.error!==undefined)text(doc.error);if(doc.pages!==undefined&&(!Number.isSafeInteger(doc.pages)||doc.pages<1))throw new Error('문서 쪽 수가 잘못되었습니다.');if(!['pending','processing','ready','review-needed','failed'].includes(doc.status)||typeof doc.secretReviewRequired!=='boolean')throw new Error('문서 상태가 잘못되었습니다.');parseMetadata(doc);}
@@ -147,6 +149,7 @@ export async function importWork(store:Store,host:TransferHost,password:string,h
       store.db.prepare(`ATTACH DATABASE ? AS ${alias}`).run(stagingPath);attached=true;store.db.exec('BEGIN');
       try {
       store.saveWork(d,false);for(const row of secretRows)store.putSecret(d.work.id,row.id,row.secret);
+      for(const record of [...questions].reverse())store.putQuestion(d.work.id,{id:randomUUID(),question:record.question,createdAt:record.createdAt,answer:{text:record.answer.text,mode:record.answer.mode,gaps:record.answer.gaps,citations:record.answer.citations.map(citation=>({id:chunkIds.get(citation.id)??citation.id,documentId:citation.documentId,name:citation.name,location:citation.location,text:citation.text,...pickOptional(citation,['score','sourceType','sourceId'])}))}});
       // JSON 메타데이터 조인으로 SQLite 바인딩 개수 제한 없이 암호문을 한 번에 게시합니다.
       // 이 짧은 원자적 게시 구간에는 await가 없고 전체 자산을 JS 메모리에 다시 적재하지 않습니다.
       const mapping=JSON.stringify(assets.map((asset,slot)=>({slot,id:asset.id,name:asset.name})));

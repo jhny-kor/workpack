@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowRight, ArrowUp, Copy, ExternalLink, Flag, Link2, MessageSquarePlus, MessageSquareText, Package, Pencil, Plus, Send, TriangleAlert } from 'lucide-react';
-import type { Answer, Confirmation, Document, WorkDetail } from '../shared/contracts';
+import type { Answer, Confirmation, Document, QuestionRecord, WorkDetail } from '../shared/contracts';
 import { useCtx } from './ctx';
 import { Badge, Busy, DocBadge, Field, MdText, Modal, Note, useRun } from './ui';
 import { CONFIRMATION_LABEL, SCENARIO_LABEL, docExt, fmtDate, fmtDateTime, similarConfirmations, summarize } from './util';
@@ -212,6 +212,21 @@ export function SearchScreen() {
   const [ans, setAns] = useState<Answer | null>(null);
   const [sel, setSel] = useState(0);
   const [msg, setMsg] = useState('');
+  const [history, setHistory] = useState<QuestionRecord[]>([]);
+  const [historyError, setHistoryError] = useState('');
+  const [historyDate, setHistoryDate] = useState('');
+  const [visibleHistory, setVisibleHistory] = useState(50);
+  const historyRequest = useRef(0);
+  const workId = d?.work.id;
+  const refreshHistory = useCallback(async () => {
+    if (!workId) return;
+    const request = ++historyRequest.current;
+    try {
+      const records = await c.api.listQuestions(workId);
+      if (request === historyRequest.current) { setHistory(records);setHistoryError(''); }
+    } catch { if (request === historyRequest.current) setHistoryError('이전 질문 기록을 읽지 못했습니다. 다시 불러오세요.'); }
+  }, [c.api, workId]);
+  useEffect(() => { void refreshHistory();return () => { historyRequest.current++; }; }, [refreshHistory]);
   if (!d) return <NoWork />;
   const cites = ans?.citations ?? [];
   const cur = cites[sel];
@@ -221,11 +236,11 @@ export function SearchScreen() {
   const submit = async () => {
     const query = q.trim();
     if (!query) return;
-    setMsg(''); setAns(null); setAsked('');
+    setMsg(''); setAns(null); setAsked('');setHistoryDate('');
     const r = await run<Answer>('q', async () => mode === 'ask'
       ? c.api.ask(d.work.id, query)
       : { text: '', citations: await c.api.search(d.work.id, query), gaps: [], mode: 'keyword' });
-    if (r) { setAns(r); setAsked(query); setSel(0); }
+    if (r) { setAns(r); setAsked(query); setSel(0);if (mode === 'ask') await refreshHistory(); }
   };
   const register = () => run('reg', async () => {
     const questions = [...new Set(ans?.gaps.length ? ans.gaps : [asked])];
@@ -252,10 +267,24 @@ export function SearchScreen() {
           <div className="sub" style={{ fontSize: 13 }}>찾는 범위 · {d.work.title}의 문서 {d.documents.length}건, 검토 완료 확인 답변 {d.confirmations.filter((x) => x.status === 'reviewed').length}건, 승인된 매뉴얼 {d.scenarios.filter((x) => x.status === 'approved').length}건</div>
           {c.settings && !c.settings.hasApiKey && mode === 'ask' && <Note tone="warn">사내 AI가 설정되지 않았습니다. 질문은 키워드 결과로 대체될 수 있습니다. 설정에서 연결하세요.</Note>}
           <IndexStatus detail={d} />
+          <details className="card" style={{ marginTop: 12 }}>
+            <summary>이전 질문 {history.length.toLocaleString()}건</summary>
+            <p className="sub" style={{ marginTop: 8 }}>이 업무에서 완료한 질문·답변을 저장합니다. 기록은 검토된 검색 근거나 다음 질문의 대화 맥락으로 자동 사용하지 않습니다.</p>
+            {historyError && <Note tone="warn">{historyError}</Note>}
+            <button className="btn sm" onClick={() => { void refreshHistory(); }}>기록 새로고침</button>
+            {!history.length && <p className="sub">저장된 질문이 없습니다.</p>}
+            <ul className="list" aria-label="이전 질문 목록" style={{ maxHeight: 220, overflowY: 'auto' }}>{history.slice(0, visibleHistory).map(record => <li key={record.id}>
+              <button className="btn ghost" style={{ height: 'auto', whiteSpace: 'normal', textAlign: 'left', padding: '10px 0' }} disabled={busy !== null} onClick={() => { setAns(record.answer);setAsked(record.question);setQ(record.question);setSel(0);setHistoryDate(record.createdAt);setMsg(''); }}>
+                <span>{record.question}<small className="sub" style={{ display: 'block' }}>{fmtDateTime(record.createdAt)} · {record.answer.mode === 'ai' ? 'AI 답변' : '키워드 결과'}</small></span>
+              </button>
+            </li>)}</ul>
+            {visibleHistory < history.length && <button className="btn sm" onClick={() => setVisibleHistory(count => count + 50)}>이전 질문 더 보기</button>}
+          </details>
         </div>
         <div className="qa-body" aria-live="polite">
           {error && <Note tone="fail">{error}</Note>}
           {msg && <Note tone="ok">{msg}</Note>}
+          {historyDate && <Note tone="info">{fmtDateTime(historyDate)}에 저장한 답변입니다. 당시 출처가 변경·삭제되었을 수 있으니 현재 문서와 대조하세요.</Note>}
           <OperationStatus workId={d.work.id} active={busy === 'q'} onCancel={invalidate} />
           {!ans && busy !== 'q' && <div className="empty">질문이나 키워드를 입력하세요. 답변은 이 업무의 문서에서 찾은 근거와 함께 표시됩니다.</div>}
           {ans && (
