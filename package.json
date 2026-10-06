@@ -11,6 +11,7 @@
   },
   "type": "module",
   "description": "폐쇄망 업무 인수인계 데스크톱 앱",
+  "author": "한국사회보장정보원 김지현",
   "main": "dist/main/app.cjs",
   "scripts": {
     "dev": "vite --host 127.0.0.1",

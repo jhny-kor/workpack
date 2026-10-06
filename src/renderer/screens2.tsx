@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Copy, Eye, EyeOff, Plus, Sparkles } from 'lucide-react';
 import type { AppSettings, Citation, Credential, Scenario, WorkDetail } from '../shared/contracts';
 import { SCENARIO_TEMPLATES } from '../shared/templates';
+import { APP_DEVELOPER, APP_VERSION } from '../shared/app-info';
 import { useCtx } from './ctx';
 import { Badge, Busy, Field, MdText, Modal, Note, useRun } from './ui';
 import { SCENARIO_LABEL, fmtDate, summarize } from './util';
@@ -370,6 +371,7 @@ export function Settings() {
   return (
     <>
       <div className="page-head"><div><h1>설정</h1><p className="lead">사내 AI와 검색 방식을 바꿉니다.</p></div></div>
+      <section className="card" aria-label="프로그램 정보"><h2>프로그램 정보</h2><p>WorkPack · 버전 {APP_VERSION}</p><p>개발자 · {APP_DEVELOPER}</p></section>
       {error && <Note tone="fail">{error}</Note>}
       {msg && <Note tone="ok">{msg}</Note>}
       {c.detail && <IndexStatus detail={c.detail} />}

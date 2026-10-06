@@ -22,7 +22,7 @@ module.exports={
   // 물리 워커의 외부 require와 네이티브 DLL/WASM 경로를 동일한 unpacked 트리에 둡니다.
   packagerConfig:{asar:{unpackDir:'{dist,node_modules}'},name:'WorkPack',executableName:'WorkPack',electronZipDir:path.join(__dirname,'out/build-cache/electron-zips'),extraResource:['resources/models','out/release-resources'],
     ignore:[/^\/out(?:\/|$)/,/^\/src(?:\/|$)/,/^\/tests(?:\/|$)/,/^\/docs(?:\/|$)/,/^\/assets(?:\/|$)/,/^\/scripts(?:\/|$)/,/^\/resources(?:\/|$)/,/^\/node_modules\/\.cache/,/^\/\.(?:local-data|omx|omc|git)(?:\/|$)/,/^\/(?:test-results|playwright-report)(?:\/|$)/,/^\/\.document-tests-/,/\.(?:workpack|partial|log)$/i]},
-  makers:[{name:'@electron-forge/maker-squirrel',config:{name:'WorkPack',description:'업무 인수인계 프로그램',authors:'WorkPack',noMsi:true,noDelta:true}},{name:'@electron-forge/maker-zip',platforms:['darwin','win32']}],
+  makers:[{name:'@electron-forge/maker-squirrel',config:{name:'WorkPack',description:'업무 인수인계 프로그램',authors:require('./package.json').author,noMsi:true,noDelta:true}},{name:'@electron-forge/maker-zip',platforms:['darwin','win32']}],
   hooks:{
     prePackage:async(_config,platform,arch)=>{
       if(platform==='win32'&&(process.platform!=='win32'||process.arch!=='x64'||arch!=='x64'))throw new Error('Windows x64 설치 파일은 Windows x64에서 npm ci 후 빌드해야 합니다.');

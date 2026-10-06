@@ -23,6 +23,8 @@ a { color: var(--pri); font-weight: 600; text-decoration: none; }
 .shell { min-width: 900px; height: 100vh; display: flex; flex-direction: column; }
 .preview-banner { flex: none; background: #F2EFFA; color: #5B3FA8; border-bottom: 1px dashed #9C89D6; padding: 6px 14px; font-size: 13px; font-weight: 600; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .titlebar { flex: none; height: 36px; display: flex; align-items: center; gap: 10px; background: #E9EDF2; border-bottom: 1px solid var(--line); padding-left: 14px; font-size: 13px; }
+.titlebar-context { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.developer-credit { flex-shrink: 0; margin-left: auto; padding-right: 14px; white-space: nowrap; color: var(--sub); }
 .logo { width: 18px; height: 18px; border-radius: 4px; background: var(--pri); color: #fff; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
 .body { flex: 1; min-height: 0; display: flex; }
 .nav { width: 248px; flex: none; background: #fff; border-right: 1px solid var(--line); padding: 16px 12px; display: flex; flex-direction: column; overflow-y: auto; }
