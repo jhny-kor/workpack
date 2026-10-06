@@ -35,22 +35,26 @@ test.beforeEach(async({page})=>{await page.goto('/');await expect(page.getByRole
 test('개발자 정보가 작은 창의 앱 상단과 설정 및 첫 설정에 표시된다', async ({ page }) => {
   const failures: string[] = [];
   page.on('pageerror', error => failures.push(error.message));
+  page.on('console', message => { if(message.type()==='error') failures.push(message.text()); });
+  await expect(page).toHaveTitle('WorkPack');
   await page.setViewportSize({ width: 900, height: 650 });
   const credit = page.locator('.developer-credit');
   const icon = page.locator('.titlebar img.logo');
   await expect(icon).toBeVisible();
   await expect.poll(() => icon.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
-  await expect(credit).toHaveText('개발자 · 한국사회보장정보원 김지현');
+  await expect(credit).toHaveText('개발자 · SSIS 김대리');
   const box = await credit.boundingBox();
   expect(box).not.toBeNull();
   expect(box!.x + box!.width).toBeLessThanOrEqual(900);
   await page.getByRole('button', { name: '설정', exact: true }).click();
   const info = page.getByRole('region', { name: '프로그램 정보' });
-  await expect(info).toContainText('한국사회보장정보원 김지현');
+  await expect(info).toContainText('SSIS 김대리');
   await expect(info).toContainText('버전 0.3.3');
+  await page.screenshot({path:'/tmp/workpack-developer-credit.png'});
   await page.getByRole('button', { name: '첫 실행 화면 보기', exact: true }).click();
   await expect(page.getByRole('heading', { name: '구성요소 확인', exact: true })).toBeVisible();
   await expect(credit).toBeVisible();
+  await expect(credit).toHaveText('개발자 · SSIS 김대리');
   await expect.poll(() => icon.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
   await expect(page.locator('vite-error-overlay')).toHaveCount(0);
   expect(failures).toEqual([]);

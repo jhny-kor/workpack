@@ -8,7 +8,7 @@ describe('프로그램 개발자 정보', () => {
   it('앱과 Windows 설치 파일에 같은 개발자 정보를 사용한다', () => {
     const require = createRequire(import.meta.url);
     const forge = require('../forge.config.cjs');
-    expect(APP_DEVELOPER).toBe('한국사회보장정보원 김지현');
+    expect(APP_DEVELOPER).toBe('SSIS 김대리');
     expect(APP_VERSION).toBe(packageInfo.version);
     expect(forge.makers[0].config.authors).toBe(APP_DEVELOPER);
     expect(existsSync(forge.packagerConfig.icon + '.ico')).toBe(true);
@@ -24,6 +24,12 @@ describe('프로그램 개발자 정보', () => {
     expect(license).toContain('END OF TERMS AND CONDITIONS');
     const notice = readFileSync(new URL('../NOTICE', import.meta.url), 'utf8');
     expect(notice).toContain('Copyright 2026 jhny-kor');
-    expect(notice).toContain(APP_DEVELOPER);
+    expect(notice).not.toContain('개발자:');
+    expect(notice).not.toContain(APP_DEVELOPER);
+    for (const file of ['README.md', 'docs/오프라인_사용설명서.md']) {
+      const document = readFileSync(new URL('../' + file, import.meta.url), 'utf8');
+      expect(document).not.toContain('개발자:');
+      expect(document).not.toContain(APP_DEVELOPER);
+    }
   });
 });

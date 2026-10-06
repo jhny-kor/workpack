@@ -2,8 +2,6 @@
 
 <img src="public/workpack-icon.png" alt="WorkPack W 패키지 상자 아이콘" width="96" />
 
-개발자: **한국사회보장정보원 김지현**
-
 앱·설치 파일에는 **W 패키지 상자** 아이콘을 사용합니다. [아이콘 원본·변환 안내](docs/앱아이콘.md)를 참고하세요.
 
 업무 문서를 넣고, 필요한 내용을 검색하고, 담당자에게 확인한 내용을 매뉴얼로 정리하는 Windows 앱입니다. 업무 전체를 암호화된 **`.workpack` 파일 하나**로 다른 PC에 옮길 수 있습니다.
@@ -230,6 +228,6 @@ Remove-Item Env:WORKPACK_TEST_MODEL
 
 ## 라이선스
 
-WorkPack은 [Apache License 2.0](LICENSE)에 따라 제공됩니다. 저작권 표기는 `Copyright 2026 jhny-kor`이며, 개발자 표시는 **한국사회보장정보원 김지현**입니다. [저작권·고지](NOTICE)도 함께 확인하세요.
+WorkPack은 [Apache License 2.0](LICENSE)에 따라 제공됩니다. 저작권 표기는 `Copyright 2026 jhny-kor`입니다. [저작권·고지](NOTICE)도 함께 확인하세요.
 
 동봉 의존성·모델·글꼴은 각자의 라이선스를 따르며, WorkPack의 라이선스가 해당 자료의 라이선스를 대체하지 않습니다. 프로젝트 LICENSE·NOTICE와 제삼자 고지 파일을 설치본에 함께 제공합니다. 저장소는 비공개 상태를 유지합니다.

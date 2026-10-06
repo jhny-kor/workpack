@@ -4,11 +4,11 @@ import { extractHtml } from '../src/main/documents/html';
 const utf8 = (source: string) => new TextEncoder().encode(source);
 describe('오프라인 HTML 글 추출', () => {
   it('한글·엔티티와 문단·제목·표 구분을 보존한다', () => {
-    const result = extractHtml(utf8('<html><head><title>제외할 제목</title></head><body><h1>인수인계</h1><p>문서 &amp; 자료 &lt;확인&gt;</p><ul><li>첫 항목</li><li>둘째</li></ul><table><tr><th>담당</th><th>업무</th></tr><tr><td>김지현</td><td>정산</td></tr></table></body></html>'));
+    const result = extractHtml(utf8('<html><head><title>제외할 제목</title></head><body><h1>인수인계</h1><p>문서 &amp; 자료 &lt;확인&gt;</p><ul><li>첫 항목</li><li>둘째</li></ul><table><tr><th>담당</th><th>업무</th></tr><tr><td>담당자</td><td>정산</td></tr></table></body></html>'));
     expect(result.text).toContain('인수인계\n');
     expect(result.text).toContain('문서 & 자료 &lt;확인&gt;');
     expect(result.text).toMatch(/첫 항목\n+둘째/u);
-    expect(result.text).toMatch(/담당\t업무\n+김지현\t정산/u);
+    expect(result.text).toMatch(/담당\t업무\n+담당자\t정산/u);
     expect(result.text).not.toContain('제외할 제목');
     expect(result.encoding).toBe('utf-8');
   });
@@ -47,9 +47,9 @@ describe('오프라인 HTML 글 추출', () => {
     expect(result.warnings).toEqual([{ code: 'MALFORMED_HTML', message: expect.any(String) }]);
   });
   it('HTML 선택적 종료 태그와 중첩 숨김을 복구한다', () => {
-    const result = extractHtml(utf8('<body><div hidden><div>비공개</div></div><p>첫 문단<p>둘째 문단<table><tr><td>김지현<td>정산<tr><td>후임<td>검증</table></body>'));
+    const result = extractHtml(utf8('<body><div hidden><div>비공개</div></div><p>첫 문단<p>둘째 문단<table><tr><td>담당자<td>정산<tr><td>후임<td>검증</table></body>'));
     expect(result.text).toMatch(/첫 문단\n+둘째 문단/u);
-    expect(result.text).toMatch(/김지현\t정산\n+후임\t검증/u);
+    expect(result.text).toMatch(/담당자\t정산\n+후임\t검증/u);
     expect(result.text).not.toContain('비공개');
     expect(result.warnings[0].code).toBe('MALFORMED_HTML');
   });
