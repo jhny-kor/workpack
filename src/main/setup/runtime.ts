@@ -12,7 +12,11 @@ export async function inspectRuntime(store:Store,models:string,workerRoot:string
   catch{checks.push({name:'문서 변환',ready:false,detail:'동봉 문서 변환 구성요소를 실행하지 못했습니다. 전체 설치 파일로 복구하세요.'});}
   try{store.db.prepare('SELECT count(*) FROM chunk_search').get();if(!existsSync(path.join(workerRoot,'retrieval-worker.cjs')))throw new Error();checks.push({name:'검색 데이터 저장소',ready:true,detail:'SQLite 스키마·FTS5·검색 워커 확인'});}
   catch{checks.push({name:'검색 데이터 저장소',ready:false,detail:'검색 저장소 또는 검색 워커 준비를 확인하지 못했습니다.'});}
-  try{const manifest=readModelManifest(models,true);require.resolve('onnxruntime-node');if(!existsSync(path.join(workerRoot,'embedding-worker.cjs')))throw new Error();checks.push({name:'로컬 의미검색',ready:true,detail:'동봉 모델 전체 해시·검색 워커 확인. 검색 모델 검사에서 실제 추론을 확인할 수 있습니다.'});const expected=['det.onnx','rec_korean.onnx','rec_korean.yml'];if(expected.some(file=>!manifest.files.some(item=>item.path==='kordoc/ppocr/'+file)))throw new Error();checks.push({name:'글자 인식',ready:true,detail:'동봉 한국어 OCR 파일 해시 확인. 실제 문서의 인식 품질은 원문으로 검토하세요.'});}
-  catch{if(!checks.some(item=>item.name==='로컬 의미검색'))checks.push({name:'로컬 의미검색',ready:false,detail:'동봉 검색 모델 또는 실행 환경의 무결성 확인에 실패했습니다. 외부 다운로드 대신 전체 설치 파일로 복구하세요.'});checks.push({name:'글자 인식',ready:false,detail:'동봉 OCR 무결성을 확인하지 못했습니다. 전체 설치 파일로 복구하세요.'});}
+  try{readModelManifest(models,true,'embedding');require.resolve('onnxruntime-node');if(!existsSync(path.join(workerRoot,'embedding-worker.cjs')))throw new Error('embedding-worker.cjs가 없습니다.');checks.push({name:'로컬 의미검색',ready:true,detail:'검색 실행 파일·라이선스 해시와 검색 워커 확인. 실제 추론은 검색 모델 검사에서 확인하세요.'});}
+  catch(error){checks.push({name:'로컬 의미검색',ready:false,detail:`검색 모델 검사 실패: ${error instanceof Error?error.message:'알 수 없는 오류'}`});}
+  try{readModelManifest(models,true,'ocr');require.resolve('onnxruntime-node');if(!existsSync(path.join(workerRoot,'document-worker.cjs')))throw new Error('document-worker.cjs가 없습니다.');checks.push({name:'글자 인식',ready:true,detail:'한국어 OCR 실행 파일·라이선스 해시 확인. 실제 인식 품질은 원문으로 검토하세요.'});}
+  catch(error){checks.push({name:'글자 인식',ready:false,detail:`OCR 모델 검사 실패: ${error instanceof Error?error.message:'알 수 없는 오류'}`});}
+  try{readModelManifest(models,true,'documentation');checks.push({name:'모델 설명서',ready:true,detail:'모델 카드·설명서 동봉 및 해시 확인'});}
+  catch(error){checks.push({name:'모델 설명서',ready:false,detail:`설명서 확인 필요: ${error instanceof Error?error.message:'알 수 없는 오류'} · 설명서 누락만으로 의미검색·OCR을 차단하지 않습니다.`});}
   return checks;
 }

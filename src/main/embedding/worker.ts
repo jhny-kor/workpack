@@ -16,7 +16,7 @@ let queue = Promise.resolve();
 
 async function extract(texts: string[]) {
   if (!extractor) {
-    const manifest = readModelManifest(workerData.modelRoot, true);
+    const manifest = readModelManifest(workerData.modelRoot, true, 'embedding');
     fingerprint = modelFingerprint(manifest);
     extractor = await pipeline('feature-extraction', join(workerData.modelRoot, LOCAL_MODEL), { local_files_only: true, dtype: 'q8', device: 'cpu', session_options: { intraOpNumThreads: 2, interOpNumThreads: 1 } });
   }

@@ -18,7 +18,7 @@ export function disposeLocalModel(): void {
   pending.clear();
 }
 export function getLocalModelStatus(): { ready: boolean; detail: string } {
-  try { readModelManifest(modelRoot); return { ready: true, detail: '다국어 소형 검색 모델 동봉 확인 · CPU · 실행 시 무결성 검증 · 인터넷 다운로드 안 함' }; }
+  try { readModelManifest(modelRoot, false, 'embedding'); return { ready: true, detail: '다국어 소형 검색 모델 동봉 확인 · CPU · 실행 시 무결성 검증 · 인터넷 다운로드 안 함' }; }
   catch (error) { return { ready: false, detail: `로컬 검색 모델 미준비: ${error instanceof Error ? error.message : '목록 없음'}` }; }
 }
 function getWorker(): Worker {

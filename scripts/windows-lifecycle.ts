@@ -60,15 +60,17 @@ function removeWindowsAssociation(): void {
 export function squirrelEvent(argv: string[]): string | undefined {
   return argv.find(argument => ['--squirrel-install', '--squirrel-updated', '--squirrel-uninstall', '--squirrel-obsolete'].includes(argument));
 }
-export function handleSquirrelEvent(argv: string[], executable: string): boolean {
-  if (process.platform !== 'win32') return false;
+export function handleSquirrelEvent(argv: string[], executable: string, platform: NodeJS.Platform = process.platform): boolean {
+  if (platform !== 'win32') return false;
   const event = squirrelEvent(argv);
   if (!event) return false;
   if (event === '--squirrel-obsolete') return true;
   const update = path.win32.resolve(path.win32.dirname(executable), '..', 'Update.exe');
   if (!existsSync(update)) throw new Error('설치 관리 프로그램을 찾지 못했습니다.');
   const removing = event === '--squirrel-uninstall';
-  if (removing) removeWindowsAssociation(); else registerWindowsAssociation(executable);
-  execFileSync(update, [removing ? '--removeShortcut' : '--createShortcut', path.win32.basename(executable)], { timeout: 4000, windowsHide: true, stdio: 'ignore' });
+  if (removing) removeWindowsAssociation();
+  // 파일 연결 정책 실패가 바로가기 생성까지 막지 않도록 먼저 처리합니다.
+  execFileSync(update, [removing ? '--removeShortcut' : '--createShortcut', path.win32.basename(executable), '--shortcut-locations', 'Desktop,StartMenu'], { timeout: 4000, windowsHide: true, stdio: 'ignore' });
+  if (!removing) registerWindowsAssociation(executable);
   return true;
 }
