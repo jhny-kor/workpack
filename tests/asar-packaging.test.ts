@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -6,7 +6,13 @@ import { Worker } from 'node:worker_threads';
 import { createPackageWithOptions, extractFile, statFile, type CreateOptions } from '@electron/asar';
 import { afterEach, describe, expect, it } from 'vitest';
 
-const config = createRequire(import.meta.url)('../forge.config.cjs') as { packagerConfig: { asar: CreateOptions } };
+const require = createRequire(import.meta.url);
+const config = require('../forge.config.cjs') as {
+  packagerConfig: { asar: CreateOptions };
+  hooks: { postPackage: (config: unknown, result: { platform: string; outputPaths: string[] }) => Promise<void> };
+};
+const sharpVersion = require('../package-lock.json').packages['node_modules/@img/sharp-win32-x64'].version;
+const sharpBinary = `node_modules/@img/sharp-win32-x64/lib/sharp-win32-x64-${sharpVersion}.node`;
 const roots: string[] = [];
 const workers = ['document-worker.cjs', 'embedding-worker.cjs', 'retrieval-worker.cjs'];
 const files = [
@@ -15,7 +21,7 @@ const files = [
   'node_modules/fake-runtime/package.json', 'node_modules/fake-runtime/index.js',
   'node_modules/onnxruntime-node/bin/napi-v6/win32/x64/onnxruntime_binding.node',
   'node_modules/onnxruntime-node/bin/napi-v6/win32/x64/onnxruntime.dll',
-  'node_modules/@img/sharp-win32-x64/lib/sharp-win32-x64.node',
+  sharpBinary,
   'node_modules/@hyzyla/pdfium/dist/pdfium.wasm',
 ];
 async function archive() {
@@ -36,6 +42,22 @@ async function archive() {
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
 describe('실제 ASAR 포장의 물리 워커와 실행 의존성', () => {
+  it('포장 후 검사가 잠금 버전 Sharp 바이너리를 인정하고 다음 누락을 검사한다', async () => {
+    const f = await archive(), root = path.dirname(f.output);
+    const packaged = path.join(root, 'resources/app.asar.unpacked');
+    cpSync(f.unpacked, packaged, { recursive: true });
+    rmSync(path.join(packaged, 'node_modules/@hyzyla/pdfium/dist/pdfium.wasm'));
+    await expect(config.hooks.postPackage({}, { platform: 'win32', outputPaths: [root] }))
+      .rejects.toThrow('설치물 네이티브 구성요소 누락: node_modules/@hyzyla/pdfium/dist/pdfium.wasm');
+  });
+  it('포장 후 검사는 Sharp 바이너리가 정말 없으면 계속 거부한다', async () => {
+    const f = await archive(), root = path.dirname(f.output);
+    const packaged = path.join(root, 'resources/app.asar.unpacked');
+    cpSync(f.unpacked, packaged, { recursive: true });
+    rmSync(path.join(packaged, sharpBinary));
+    await expect(config.hooks.postPackage({}, { platform: 'win32', outputPaths: [root] }))
+      .rejects.toThrow(`설치물 네이티브 구성요소 누락: ${sharpBinary}`);
+  });
   it('세 워커·네이티브 모듈·WASM을 같은 물리 트리에 남긴다', async () => {
     const f = await archive();
     for (const file of files) {

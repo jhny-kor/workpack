@@ -2,6 +2,8 @@ const fs=require('node:fs');
 const path=require('node:path');
 const crypto=require('node:crypto');
 const {spawnSync}=require('node:child_process');
+const sharpWindowsVersion=require('./package-lock.json').packages['node_modules/@img/sharp-win32-x64'].version;
+const sharpWindowsBinary=`node_modules/@img/sharp-win32-x64/lib/sharp-win32-x64-${sharpWindowsVersion}.node`;
 function run(script,args=[],options={}){const result=spawnSync(process.execPath,['node_modules/tsx/dist/cli.mjs',script,...args],{cwd:__dirname,stdio:'inherit',...options});if(result.status!==0)throw new Error('릴리스 구성요소 검증에 실패했습니다.');}
 function crtFiles(){
   const root=path.join(__dirname,'resources/windows-crt'),manifestPath=path.join(root,'manifest.json');
@@ -35,7 +37,7 @@ module.exports={
       if(result.platform!=='win32')return;
       for(const output of result.outputPaths){
         const resources=path.join(output,'resources'),unpacked=path.join(resources,'app.asar.unpacked');
-        for(const file of ['dist/main/document-worker.cjs','dist/main/embedding-worker.cjs','dist/main/retrieval-worker.cjs','node_modules/onnxruntime-node/bin/napi-v6/win32/x64/onnxruntime_binding.node','node_modules/onnxruntime-node/bin/napi-v6/win32/x64/onnxruntime.dll','node_modules/@img/sharp-win32-x64/lib/sharp-win32-x64.node','node_modules/@hyzyla/pdfium/dist/pdfium.wasm'])if(!fs.existsSync(path.join(unpacked,file)))throw new Error(`설치물 네이티브 구성요소 누락: ${file}`);
+        for(const file of ['dist/main/document-worker.cjs','dist/main/embedding-worker.cjs','dist/main/retrieval-worker.cjs','node_modules/onnxruntime-node/bin/napi-v6/win32/x64/onnxruntime_binding.node','node_modules/onnxruntime-node/bin/napi-v6/win32/x64/onnxruntime.dll',sharpWindowsBinary,'node_modules/@hyzyla/pdfium/dist/pdfium.wasm'])if(!fs.existsSync(path.join(unpacked,file)))throw new Error(`설치물 네이티브 구성요소 누락: ${file}`);
         run('scripts/verify-bundle.ts',['--root',path.join(resources,'models'),'--licenses-root',path.join(resources,'release-resources'),'--release']);
         const smoke=spawnSync(path.join(output,'WorkPack.exe'),[path.join(__dirname,'scripts/windows-runtime.cjs'),output],{cwd:output,env:{...process.env,ELECTRON_RUN_AS_NODE:'1'},encoding:'utf8',timeout:240000,windowsHide:true});
         if(smoke.status!==0)throw new Error(`동봉 Electron 런타임 검증 실패: ${smoke.stderr||smoke.error?.message||'알 수 없는 오류'}`);
