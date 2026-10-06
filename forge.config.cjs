@@ -18,7 +18,7 @@ function crtFiles(){
 }
 module.exports={
   // 물리 워커의 외부 require와 네이티브 DLL/WASM 경로를 동일한 unpacked 트리에 둡니다.
-  packagerConfig:{asar:{unpack:'{dist/main/*-worker.cjs,node_modules/**/*}'},name:'WorkPack',executableName:'WorkPack',electronZipDir:path.join(__dirname,'out/build-cache/electron-zips'),extraResource:['resources/models','out/release-resources'],
+  packagerConfig:{asar:{unpackDir:'{dist,node_modules}'},name:'WorkPack',executableName:'WorkPack',electronZipDir:path.join(__dirname,'out/build-cache/electron-zips'),extraResource:['resources/models','out/release-resources'],
     ignore:[/^\/out(?:\/|$)/,/^\/src(?:\/|$)/,/^\/tests(?:\/|$)/,/^\/docs(?:\/|$)/,/^\/assets(?:\/|$)/,/^\/scripts(?:\/|$)/,/^\/resources(?:\/|$)/,/^\/node_modules\/\.cache/,/^\/\.(?:local-data|omx|omc|git)(?:\/|$)/,/^\/(?:test-results|playwright-report)(?:\/|$)/,/^\/\.document-tests-/,/\.(?:workpack|partial|log)$/i]},
   makers:[{name:'@electron-forge/maker-squirrel',config:{name:'WorkPack',description:'업무 인수인계 프로그램',authors:'WorkPack',noMsi:true,noDelta:true}},{name:'@electron-forge/maker-zip',platforms:['darwin','win32']}],
   hooks:{
