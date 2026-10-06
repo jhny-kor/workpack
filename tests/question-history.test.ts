@@ -44,7 +44,7 @@ describe('업무별 암호화 질문 기록',()=>{
   });
   it('내보내기·가져오기·사본으로 기록을 이동하며 청크 인용 ID를 수신 저장소에 맞춘다',async()=>{
     const {store,service,file}=fixture(),work=await service.loadSampleWork();await service.ask(work.work.id,'정산');const original=store.listQuestions(work.work.id)[0];await service.exportWork(work.work.id,'synthetic-password');expect(readFileSync(file).includes(Buffer.from('정산 금액'))).toBe(false);
-    const archive=await openWorkpack(file,'synthetic-password');try{const entry=archive.entries.find(e=>e.name==='manifest.json')!;expect(JSON.parse(archive.read(entry).toString()).minReaderVersion).toBe('0.3.2');}finally{await archive.dispose();}
+    const archive=await openWorkpack(file,'synthetic-password');try{const entry=archive.entries.find(e=>e.name==='manifest.json')!;expect(JSON.parse(archive.read(entry).toString()).minReaderVersion).toBe('0.3.3');}finally{await archive.dispose();}
     const imported=await service.importWork('synthetic-password');expect(imported).not.toBeNull();const history=store.listQuestions(imported!.work.id);expect(history[0]).toMatchObject({question:original.question,createdAt:original.createdAt});expect(history[0].id).not.toBe(original.id);expect(history[0].answer.citations[0].id).not.toBe(original.answer.citations[0].id);expect(store.chunks(imported!.work.id).map(c=>c.id)).toContain(history[0].answer.citations[0].id);
     const copy=await service.duplicateWork(work.work.id);expect(store.listQuestions(copy.work.id)[0].answer.text).toBe(original.answer.text);await service.deleteWork(work.work.id,work.work.title);expect(store.listQuestions(copy.work.id)).toHaveLength(1);expect(store.listQuestions(imported!.work.id)).toHaveLength(1);
   });

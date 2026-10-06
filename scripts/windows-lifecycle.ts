@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 
 export const WORKPACK_PROGID = 'WorkPack.WorkPackage';
@@ -60,7 +60,54 @@ function removeWindowsAssociation(): void {
 export function squirrelEvent(argv: string[]): string | undefined {
   return argv.find(argument => ['--squirrel-install', '--squirrel-updated', '--squirrel-uninstall', '--squirrel-obsolete'].includes(argument));
 }
-export function handleSquirrelEvent(argv: string[], executable: string, platform: NodeJS.Platform = process.platform): boolean {
+export interface WindowsShortcutHost {
+  desktop: string;
+  startMenu: string;
+  readShortcutLink(file: string): { target: string; args?: string };
+  writeShortcutLink(file: string, operation: 'create' | 'update', options: {
+    target: string; args: string; cwd: string; icon: string; iconIndex: number; description: string;
+  }): boolean;
+  onDiagnostic?(message: string): void;
+}
+
+function checkWindowsShortcut(directory: string, update: string, host: WindowsShortcutHost): boolean {
+  if (!path.win32.isAbsolute(directory)) throw new Error('바로가기 폴더는 Windows 절대 경로여야 합니다.');
+  const file = path.win32.join(directory, 'WorkPack.lnk');
+  const present = existsSync(file);
+  if (present) {
+    // 같은 이름을 사용한 다른 프로그램의 바로가기를 덮어쓰지 않습니다.
+    const link = host.readShortcutLink(file);
+    const target = path.win32.normalize(link.target).toLowerCase();
+    const ownUpdate = target === path.win32.normalize(update).toLowerCase()
+      && /^--processStart\s+"?WorkPack\.exe"?(?:\s|$)/i.test(link.args || '');
+    const ownExecutable = path.win32.basename(target) === 'workpack.exe'
+      && path.win32.dirname(path.win32.dirname(target)) === path.win32.dirname(update).toLowerCase();
+    if (!ownUpdate && !ownExecutable) throw new Error(`다른 프로그램의 바로가기여서 변경하지 않았습니다: ${file}`);
+  }
+  return present;
+}
+
+function ensureWindowsShortcuts(executable: string, update: string, host: WindowsShortcutHost): void {
+  for (const directory of [host.desktop, host.startMenu]) {
+    const present = checkWindowsShortcut(directory, update, host);
+    const file = path.win32.join(directory, 'WorkPack.lnk');
+    // 업데이트 뒤 이전 버전 폴더가 삭제되어도 아이콘과 작업 폴더가 유효하도록 갱신합니다.
+    mkdirSync(directory, { recursive: true });
+    if (!host.writeShortcutLink(file, present ? 'update' : 'create', {
+      target: update, args: `--processStart "${path.win32.basename(executable)}"`,
+      cwd: path.win32.dirname(executable), icon: executable, iconIndex: 0,
+      description: 'WorkPack 업무 인수인계 프로그램',
+    })) throw new Error(`WorkPack 바로가기를 만들지 못했습니다: ${file}`);
+    const written = host.readShortcutLink(file);
+    if (path.win32.normalize(written.target).toLowerCase() !== path.win32.normalize(update).toLowerCase()
+      || written.args !== `--processStart "${path.win32.basename(executable)}"`) {
+      throw new Error(`WorkPack 바로가기 저장 결과가 일치하지 않습니다: ${file}`);
+    }
+    host.onDiagnostic?.(`WorkPack 바로가기를 ${present ? '복구' : '생성'}했습니다: ${file}`);
+  }
+}
+
+export function handleSquirrelEvent(argv: string[], executable: string, platform: NodeJS.Platform = process.platform, shortcutHost?: WindowsShortcutHost): boolean {
   if (platform !== 'win32') return false;
   const event = squirrelEvent(argv);
   if (!event) return false;
@@ -69,8 +116,18 @@ export function handleSquirrelEvent(argv: string[], executable: string, platform
   if (!existsSync(update)) throw new Error('설치 관리 프로그램을 찾지 못했습니다.');
   const removing = event === '--squirrel-uninstall';
   if (removing) removeWindowsAssociation();
+  if (!removing && shortcutHost) {
+    // 설치 관리자도 동명 파일을 덮어쓸 수 있으므로 외부 명령 전에 소유권을 확인합니다.
+    for (const directory of [shortcutHost.desktop, shortcutHost.startMenu]) checkWindowsShortcut(directory, update, shortcutHost);
+  }
   // 파일 연결 정책 실패가 바로가기 생성까지 막지 않도록 먼저 처리합니다.
-  execFileSync(update, [removing ? '--removeShortcut' : '--createShortcut', path.win32.basename(executable), '--shortcut-locations', 'Desktop,StartMenu'], { timeout: 4000, windowsHide: true, stdio: 'ignore' });
+  try {
+    execFileSync(update, [removing ? '--removeShortcut' : '--createShortcut', path.win32.basename(executable), '--shortcut-locations', 'Desktop,StartMenu'], { timeout: 4000, windowsHide: true, stdio: 'ignore' });
+  } catch (error) {
+    if (removing || !shortcutHost) throw error;
+    shortcutHost.onDiagnostic?.(`설치 관리 프로그램의 바로가기 생성에 실패해 직접 복구합니다: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (!removing && shortcutHost) ensureWindowsShortcuts(executable, update, shortcutHost);
   if (!removing) registerWindowsAssociation(executable);
   return true;
 }

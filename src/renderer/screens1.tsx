@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowRight, ArrowUp, Copy, ExternalLink, Flag, Link2, MessageSquarePlus, MessageSquareText, Package, Pencil, Plus, Send, TriangleAlert } from 'lucide-react';
 import type { Answer, Confirmation, Document, QuestionRecord, WorkDetail } from '../shared/contracts';
 import { useCtx } from './ctx';
+import {DOCUMENT_FORMAT_LABEL} from '../shared/document-formats';
 import { Badge, Busy, DocBadge, Field, MdText, Modal, Note, useRun } from './ui';
 import { CONFIRMATION_LABEL, SCENARIO_LABEL, docExt, fmtDate, fmtDateTime, similarConfirmations, summarize } from './util';
 import { IndexStatus, OperationStatus, SourceLink, WorkEditor } from './features';
@@ -380,6 +381,7 @@ export function Docs() {
       </div>
       {error && <Note tone="fail">{error}</Note>}
       {dropError && <Note tone="fail">{dropError}</Note>}
+      <p className="sub" aria-label="지원 문서 형식">지원 형식: {DOCUMENT_FORMAT_LABEL}. HTML은 실행 없이 본문만 추출합니다.</p>
       {msg && <Note tone="ok">{msg}</Note>}
       <IndexStatus detail={d} />
       <OperationStatus workId={d.work.id} active={busy !== null} />

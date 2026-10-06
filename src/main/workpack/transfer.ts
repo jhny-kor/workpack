@@ -7,9 +7,10 @@ import {Store} from '../storage/store';
 import {encodeVector} from '../storage/vectors';
 import {seal,unseal} from '../storage/vault';
 import {checkTransferCancelled,openWorkpack,writeWorkpack,type TransferHooks,type WorkpackEntry,type WorkpackSource} from './container';
+import {isSupportedDocument} from '../../shared/document-formats';
 
 export interface TransferHost {saveFile(name:string,extension:string):Promise<string|null>;choosePackage():Promise<string|null>;}
-export const READER_VERSION='0.3.2';
+export const READER_VERSION='0.3.3';
 const json=(value:unknown)=>Buffer.from(JSON.stringify(value));
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/iu.test(value);
 const text=(value:unknown):string=>{if(typeof value!=='string')throw new Error('업무 데이터의 문자열 형식이 올바르지 않습니다.');return value;};
@@ -18,13 +19,13 @@ const containsKey=(value:unknown,key:string):boolean=>typeof value==='string'?va
 function fileName(value:unknown):string {
   const name=text(value);if(!name||name.length>255||/[<>:"/\\|?*\x00-\x1f\x7f]/u.test(name)||/[. ]$/u.test(name)||/^(?:con|prn|aux|nul|conin\$|conout\$|clock\$|com[1-9¹²³]|lpt[1-9¹²³])(?:[ .]|$)/iu.test(name))throw new Error('Windows에서 안전하게 열 수 없는 파일명입니다.');return name;
 }
-function documentName(value:unknown):string {const name=fileName(value);if(!['.hwp','.hwpx','.hml','.xml','.pdf','.docx','.xls','.xlsx','.png','.jpg','.jpeg','.webp','.md','.markdown','.txt'].includes(path.extname(name).toLowerCase()))throw new Error('지원하는 업무 문서 파일명이 아닙니다.');return name;}
+function documentName(value:unknown):string {const name=fileName(value);if(!isSupportedDocument(name))throw new Error('지원하는 업무 문서 파일명이 아닙니다.');return name;}
 const digest=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{64}$/u.test(value);
 function parseMetadata(doc:Document):void {
   if(doc.errorCode!==undefined&&!['password-required','drm','unsupported','corrupt','ocr-unavailable','ocr-failed','empty','cancelled','unknown'].includes(doc.errorCode))throw new Error('문서 오류 분류가 올바르지 않습니다.');
   if(doc.irAssetId!==undefined&&doc.irAssetId!=='ir-'+doc.id)throw new Error('문서 구조 참조가 올바르지 않습니다.');
   if(doc.parseInfo){
-    const p=doc.parseInfo;object(p);if(!['kordoc','workpack-text'].includes(p.parser)||!digest(p.sourceSha256)||!Number.isSafeInteger(p.blockCount)||p.blockCount<0||p.pageMode!==undefined&&!['layout','section'].includes(p.pageMode)||doc.irAssetId!=='ir-'+doc.id)throw new Error('문서 추출 메타데이터가 올바르지 않습니다.');
+    const p=doc.parseInfo;object(p);if(!['kordoc','workpack-text','workpack-html'].includes(p.parser)||!digest(p.sourceSha256)||!Number.isSafeInteger(p.blockCount)||p.blockCount<0||p.pageMode!==undefined&&!['layout','section'].includes(p.pageMode)||doc.irAssetId!=='ir-'+doc.id)throw new Error('문서 추출 메타데이터가 올바르지 않습니다.');
     text(p.version);text(p.format);text(p.parsedAt);object(p.options);if(Object.entries(p.options).some(([key,value])=>!['ocr','formulaOcr','plain','images','layoutTables','keepTrailingEmptyCols','keepEmptyParagraphs','encoding'].includes(key)||!['string','boolean','number'].includes(typeof value)||typeof value==='number'&&!Number.isFinite(value)))throw new Error('문서 추출 옵션이 올바르지 않습니다.');
     if(!Array.isArray(p.warnings))throw new Error('문서 추출 경고가 올바르지 않습니다.');for(const warning of p.warnings){object(warning);text(warning.code);text(warning.message);if(warning.page!==undefined&&(!Number.isSafeInteger(warning.page)||warning.page<1))throw new Error('문서 경고 위치가 올바르지 않습니다.');}
     doc.parseInfo={parser:p.parser,version:p.version,format:p.format,sourceSha256:p.sourceSha256,parsedAt:p.parsedAt,blockCount:p.blockCount,...(p.pageMode?{pageMode:p.pageMode}:{}),options:{...p.options},warnings:p.warnings.map(w=>({code:w.code,message:w.message,...(w.page?{page:w.page}:{})}))} satisfies DocumentParseInfo;

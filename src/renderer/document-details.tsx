@@ -7,7 +7,7 @@ import { OperationStatus } from './features';
 const GUIDANCE: Record<DocumentErrorCode, string> = {
   'password-required': '문서 열기 암호가 필요합니다. 아래 암호는 이번 처리에만 사용하고 저장하지 않습니다.',
   drm: '회사 문서보안(DRM) 정책으로 읽을 수 없습니다. 권한이 있는 담당자에게 승인된 반출·변환본을 요청하세요. 앱은 DRM을 우회하지 않습니다.',
-  unsupported: '지원하지 않는 문서 형식입니다. 원본 프로그램에서 HWPX·PDF·DOCX·TXT 중 지원 형식으로 저장하세요.',
+  unsupported: '지원하지 않는 문서 형식입니다. 원본 프로그램에서 HWPX·PDF·DOCX·PPTX·HTML·TXT 중 지원 형식으로 저장하세요.',
   corrupt: '파일 구조가 손상되었거나 형식과 확장자가 맞지 않습니다. 원본 프로그램에서 열리는지 확인하고 다시 저장한 파일로 교체하세요.',
   'ocr-unavailable': '글자 인식 구성요소가 준비되지 않았습니다. 설정의 구성요소 상태를 확인하고 OCR이 포함된 설치 파일로 복구하세요.',
   'ocr-failed': '글자 인식에 실패했습니다. 문서 해상도와 회전 방향을 확인하거나 텍스트가 포함된 PDF로 교체하세요.',

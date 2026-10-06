@@ -1,9 +1,10 @@
 import {_electron,expect} from '@playwright/test';
+import type {BaseWindow,OpenDialogOptions} from 'electron';
 import {mkdtempSync,mkdirSync,rmSync,readFileSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
-import {embeddedImageDocx} from '../tests/fixtures/documents';
+import {embeddedImageDocx,textPptx} from '../tests/fixtures/documents';
 const profile=mkdtempSync(path.join(tmpdir(),'workpack-electron-'));
 const profiles=[profile];
 const env:Record<string,string>=Object.fromEntries(Object.entries(process.env).filter((entry):entry is [string,string]=>entry[1]!==undefined));env.WORKPACK_TEST_USER_DATA=profile;delete env.ELECTRON_RUN_AS_NODE;
@@ -139,6 +140,14 @@ try {
   await expect(receiver.getByLabel('업무 이름',{exact:true})).toBeVisible();
   const afterDelete=await receiver.evaluate(async()=>(await window.workpack!.bootstrap()).works);
   expect(afterDelete).toEqual([]);expect(readFileSync(extracted)).toEqual(certificateBytes);
-  console.log('실제 Electron UI·preload·IPC 업무 삭제 및 외부 인증서 출력 파일 보존 확인');
+  const htmlFile=path.join(secondProfile,'합성_웹문서.html'),pptxFile=path.join(secondProfile,'합성_발표자료.pptx');
+  writeFileSync(htmlFile,'<html><body><h1>웹 인수인계 절차</h1><p>후임 확인</p><script>throw new Error("실행 금지")</script></body></html>');
+  writeFileSync(pptxFile,textPptx());
+  await desktop.evaluate(({dialog},files)=>{dialog.showOpenDialog=async(first:BaseWindow|OpenDialogOptions,second?:OpenDialogOptions)=>{const options=second??first as OpenDialogOptions;if(!options.filters?.some(filter=>filter.extensions.includes('html')&&filter.extensions.includes('pptx')&&filter.extensions.includes('hml')&&filter.extensions.includes('markdown')))throw new Error('새 문서 형식이 파일 선택기에 없습니다.');return {canceled:false,filePaths:files};};},[htmlFile,pptxFile]);
+  const newFormats=await receiver.evaluate(async()=>{const work=await window.workpack!.createWork({title:'새 형식 검증',purpose:'HTML·PPTX',owner:'합성 담당자',cycle:'수시'});const result=await window.workpack!.addDocuments(work.work.id);return result.documents.map(doc=>({name:doc.name,parser:doc.parseInfo?.parser,markdown:doc.markdown,status:doc.status}));});
+  expect(newFormats).toHaveLength(2);expect(newFormats.find(doc=>doc.name.endsWith('.html'))).toMatchObject({parser:'workpack-html',status:'review-needed'});
+  expect(newFormats.find(doc=>doc.name.endsWith('.html'))?.markdown).toContain('웹 인수인계 절차');expect(newFormats.find(doc=>doc.name.endsWith('.html'))?.markdown).not.toContain('실행 금지');
+  expect(newFormats.find(doc=>doc.name.endsWith('.pptx'))).toMatchObject({parser:'kordoc',status:'review-needed'});expect(newFormats.find(doc=>doc.name.endsWith('.pptx'))?.markdown).toContain('인수인계 첫 슬라이드');
+  console.log('실제 Electron UI·preload·IPC 업무 삭제, HTML·PPTX 등록 및 외부 인증서 출력 파일 보존 확인');
   const report={platform:process.platform,bridge:true,setupChecks,setupResume,embedding:indexed,docx:{parser:parsed.parseInfo?.parser,blocks:parsed.blocks.length,images:parsed.images.length,imageSize,sourceChecksumVerified:true},duplicate,restored,packageOpen:{event:'second-instance',preloadUiDelivered:true,openWhileRunning:true,requestDismissed:true,wrongPasswordRetained:true,successConsumed:true},independentProfileTransfer:true,structureRestored:transferred.structureRestored,imageRestored:transferred.imageRestored,certificateRestored:true,rendererErrors:errors,windowsInstallerVerified:false,windowsExplorerAssociationVerified:false,internalLlmVerified:false,artifacts};writeFileSync(path.join(artifacts,'native-smoke.json'),JSON.stringify(report,null,2));console.log(JSON.stringify(report));
 } finally {if(desktop)await desktop.close();for(const directory of profiles)rmSync(directory,{recursive:true,force:true});}

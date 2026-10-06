@@ -6,7 +6,7 @@ export interface PublicSettings extends AppSettings {hasApiKey:boolean;connectio
 export interface Work {id:string;title:string;purpose:string;owner:string;cycle:string;inputs?:string;outputs?:string;systems?:string;revision:number;updatedAt:string;}
 export interface WorkStep {title:string;description:string;inputs?:string;outputs?:string;system?:string;}
 export type DocumentErrorCode = 'password-required'|'drm'|'unsupported'|'corrupt'|'ocr-unavailable'|'ocr-failed'|'empty'|'cancelled'|'unknown';
-export interface DocumentParseInfo {parser:'kordoc'|'workpack-text';version:string;format:string;sourceSha256:string;parsedAt:string;blockCount:number;pageMode?:'layout'|'section';options:Record<string,string|number|boolean>;warnings:{code:string;message:string;page?:number}[];}
+export interface DocumentParseInfo {parser:'kordoc'|'workpack-text'|'workpack-html';version:string;format:string;sourceSha256:string;parsedAt:string;blockCount:number;pageMode?:'layout'|'section';options:Record<string,string|number|boolean>;warnings:{code:string;message:string;page?:number}[];}
 export interface DocumentImage {id:string;name:string;mimeType:string;bytes:number;sha256:string;sourceName?:string;}
 export interface Document {id:string;name:string;status:'pending'|'processing'|'ready'|'review-needed'|'failed';error?:string;errorCode?:DocumentErrorCode;markdown:string;pages?:number;createdAt:string;secretReviewRequired:boolean;parseInfo?:DocumentParseInfo;irAssetId?:string;images?:DocumentImage[];}
 export interface DocumentStructure {documentId:string;parseInfo?:DocumentParseInfo;blocks:unknown[];metadata:Record<string,unknown>;images:DocumentImage[];legacy:boolean;}

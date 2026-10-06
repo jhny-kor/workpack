@@ -14,13 +14,14 @@ import {searchStoredChunks} from './retrieval/stored';
 import {encodeVector} from './storage/vectors';
 import {exportWork as exportPackage,importWork as importPackage} from './workpack/transfer';
 import {SCENARIO_TEMPLATES} from '../shared/templates';
+import {isSupportedDocument} from '../shared/document-formats';
 export interface Host {chooseDocuments():Promise<string[]>;chooseFolder?():Promise<string|null>;chooseCredentialFiles?():Promise<string[]>;saveFile(name:string,extension:string):Promise<string|null>;choosePackage(requestId?:string):Promise<string|null>;pendingPackages?():PackageOpenRequest[];consumePackage?(requestId?:string):void;dismissPackage?(requestId:string):void;runtimeChecks?():Promise<RuntimeCheck[]>;openPlaintext(name:string,bytes:Uint8Array):Promise<void>;platform:string;}
 const json=(value:unknown)=>Buffer.from(JSON.stringify(value));
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value);
 const text=(value:unknown):string=>{if(typeof value!=='string')throw new Error('입력 형식이 올바르지 않습니다.');return value;};
 const object=(value:unknown)=>{if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('입력 객체 형식이 올바르지 않습니다.');};
 const safeName=(value:unknown):string=>{const name=text(value);if(!name||/[<>:"/\\|?*\x00-\x1f\x7f]/u.test(name)||/[. ]$/u.test(name)||/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(name))throw new Error('파일명이 올바르지 않습니다.');return name;};
-const documentName=(value:unknown):string=>{const name=safeName(value);if(!['.hwp','.hwpx','.pdf','.docx','.xls','.xlsx','.png','.jpg','.jpeg','.webp','.md','.txt'].includes(path.extname(name).toLowerCase()))throw new Error('지원하는 업무 문서 파일명만 사용할 수 있습니다.');return name;};
+const documentName=(value:unknown):string=>{const name=safeName(value);if(!isSupportedDocument(name))throw new Error('지원하는 업무 문서 파일명만 사용할 수 있습니다.');return name;};
 const unsupported=(error:unknown)=>!!error&&typeof error==='object'&&'status' in error&&([404,405,501].includes(Number(error.status))||Number(error.status)===400&&'code' in error&&['unsupported_model','model_not_found','unsupported_endpoint'].includes(String(error.code)));
 const LOCAL_MODEL='Xenova/multilingual-e5-small';
 export class Service implements WorkPackApi {

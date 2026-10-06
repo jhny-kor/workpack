@@ -1,9 +1,10 @@
 import type {DocumentErrorCode} from '../../shared/contracts';
+import {DOCUMENT_FORMAT_LABEL} from '../../shared/document-formats';
 
 const messages:Record<DocumentErrorCode,string>={
   'password-required':'문서 열기 암호가 필요하거나 입력한 암호가 올바르지 않습니다. 암호를 확인한 뒤 다시 시도해 주세요.',
   drm:'DRM으로 보호된 문서입니다. 권한이 있는 원본 프로그램에서 사용 가능한 사본을 준비해 주세요. WorkPack은 DRM을 해제하지 않습니다.',
-  unsupported:'지원하지 않는 문서 형식입니다. HWP·HWPX·PDF·DOCX·XLS(X)·이미지·TXT·MD를 사용해 주세요.',
+  unsupported:`지원하지 않는 문서 형식입니다. ${DOCUMENT_FORMAT_LABEL}를 사용해 주세요.`,
   corrupt:'문서가 손상되었거나 안전하게 해석할 수 없는 구조입니다. 원본 프로그램에서 다시 저장한 사본을 확인해 주세요.',
   'ocr-unavailable':'동봉된 한국어 OCR 모델 또는 실행 구성요소가 없어 스캔 문서를 읽을 수 없습니다. 모델을 포함한 설치 파일이 필요합니다.',
   'ocr-failed':'OCR 실행에 실패했습니다. 원본 이미지 상태와 로컬 모델을 확인한 뒤 다시 시도해 주세요.',

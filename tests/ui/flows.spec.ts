@@ -47,7 +47,7 @@ test('개발자 정보가 작은 창의 앱 상단과 설정 및 첫 설정에 �
   await page.getByRole('button', { name: '설정', exact: true }).click();
   const info = page.getByRole('region', { name: '프로그램 정보' });
   await expect(info).toContainText('한국사회보장정보원 김지현');
-  await expect(info).toContainText('버전 0.3.2');
+  await expect(info).toContainText('버전 0.3.3');
   await page.getByRole('button', { name: '첫 실행 화면 보기', exact: true }).click();
   await expect(page.getByRole('heading', { name: '구성요소 확인', exact: true })).toBeVisible();
   await expect(credit).toBeVisible();
@@ -186,6 +186,10 @@ test('화면 상태와 콘솔을 확인하고 결과 화면을 기록한다',asy
 });
 test('문서 드롭과 실행 중 취소가 동작하며 취소 자료는 추가하지 않는다',async({page})=>{
   await page.getByRole('button',{name:'문서함',exact:true}).click();
+  await expect(page.locator('[aria-label="지원 문서 형식"]')).toContainText('PPTX');
+  await expect(page.locator('[aria-label="지원 문서 형식"]')).toContainText('HTML');
+  await expect(page.locator('[aria-label="지원 문서 형식"]')).toContainText('HML/XML');
+  await page.screenshot({path:'/tmp/workpack-supported-formats.png'});
   const transfer=await page.evaluateHandle(()=>{const value=new DataTransfer();value.items.add(new File(['합성 자료'],'drop-example.txt',{type:'text/plain'}));return value;});
   await page.getByLabel('문서 드롭 영역',{exact:true}).dispatchEvent('drop',{dataTransfer:transfer});await expect(page.getByRole('button',{name:/예시_추가문서_7.txt/})).toBeVisible();await transfer.dispose();
   await page.getByRole('button',{name:'파일 추가',exact:true}).click();await page.getByRole('button',{name:'작업 취소',exact:true}).click();await expect(page.getByRole('alert')).toContainText('작업을 취소했습니다.');await expect(page.getByRole('button',{name:/예시_추가문서_8.txt/})).toHaveCount(0);

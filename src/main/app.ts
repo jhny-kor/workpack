@@ -10,6 +10,7 @@ import {configureModelRoot,configureEmbeddingWorker} from './embedding/local';
 import {configureRetrievalWorker} from './retrieval/stored';
 import {PackageQueue} from './package-queue';
 import {inspectRuntime} from './setup/runtime';
+import {DOCUMENT_EXTENSIONS} from '../shared/document-formats';
 import {handleSquirrelEvent,packagePathFromArgs,registerWindowsAssociation,squirrelEvent} from '../../scripts/windows-lifecycle';
 let win:BrowserWindow|undefined,store:Store|undefined;
 // 개발 smoke 시험만 임시 프로필을 사용합니다. 설치된 제품은 이 환경변수를 무시합니다.
@@ -22,7 +23,12 @@ const initialPackage=packagePathFromArgs(process.argv,process.cwd());
 const pendingPackages=new PackageQueue();pendingPackages.add(initialPackage);
 function queuePackage(file:string|undefined){pendingPackages.add(file);}
 const installerEvent=process.platform==='win32'&&!!squirrelEvent(process.argv);
-if(installerEvent){try{handleSquirrelEvent(process.argv,process.execPath);}catch{/* 설치 관리 인수에서는 앱 UI와 개인 저장소를 열지 않습니다. */}app.quit();}
+if(installerEvent){try{handleSquirrelEvent(process.argv,process.execPath,process.platform,{
+  desktop:app.getPath('desktop'),startMenu:path.win32.join(app.getPath('appData'),'Microsoft','Windows','Start Menu','Programs'),
+  readShortcutLink:file=>shell.readShortcutLink(file),
+  writeShortcutLink:(file,operation,options)=>shell.writeShortcutLink(file,operation,options),
+  onDiagnostic:message=>console.info(message),
+});}catch(error){console.error('WorkPack 바로가기 또는 파일 연결 등록 실패:',error instanceof Error?error.message:'설치 구성 오류');}app.quit();}
 function notifyPackage(){if(!win||win.isDestroyed()||win.webContents.isLoading())return;for(const request of pendingPackages.list())win.webContents.send('workpack:package-open',request);}
 const CHANNEL='workpack:invoke';
 const methods:readonly (keyof WorkPackApi)[]=WORKPACK_METHODS;
@@ -49,12 +55,12 @@ app.whenReady().then(async()=>{
     pendingPackages:()=>pendingPackages.list(),
     consumePackage:requestId=>{pendingPackages.consume(requestId);notifyPackage();},
     dismissPackage:requestId=>pendingPackages.dismiss(requestId),
-    async chooseDocuments(){return (await dialog.showOpenDialog(win!,{title:'업무 문서 추가',properties:['openFile','multiSelections'],filters:[{name:'업무 문서',extensions:['hwp','hwpx','pdf','docx','xls','xlsx','png','jpg','jpeg','webp','md','txt']}]})).filePaths;},
+    async chooseDocuments(){return (await dialog.showOpenDialog(win!,{title:'업무 문서 추가',properties:['openFile','multiSelections'],filters:[{name:'업무 문서',extensions:[...DOCUMENT_EXTENSIONS]}]})).filePaths;},
     async chooseFolder(){const r=await dialog.showOpenDialog(win!,{title:'업무 문서 폴더 추가',properties:['openDirectory']});return r.canceled?null:r.filePaths[0]??null;},
     async chooseCredentialFiles(){return (await dialog.showOpenDialog(win!,{title:'업무 인증서·키 파일 추가',properties:['openFile','multiSelections']})).filePaths;},
     async saveFile(name,extension){const r=await dialog.showSaveDialog(win!,{title:'파일 저장',defaultPath:name,filters:[{name:'업무 파일',extensions:[extension]}]});return r.canceled?null:r.filePath??null;},
     async choosePackage(requestId){const selected=pendingPackages.select(requestId);if(selected)return selected;const r=await dialog.showOpenDialog(win!,{title:'업무 패키지 가져오기',filters:[{name:'업무 패키지',extensions:['workpack']}],properties:['openFile']});return r.canceled?null:r.filePaths[0]??null;},
-    async openPlaintext(name,bytes){const r=await dialog.showMessageBox(win!,{type:'warning',buttons:['취소','원본 열기'],defaultId:0,cancelId:0,title:'원본 문서 열기',message:'외부 프로그램으로 열기 위해 원본 평문 사본을 이 PC에 만듭니다. 앱 종료 시 삭제를 시도하며, 외부 프로그램이 사용 중이면 다음 실행 때 재시도합니다.'});if(r.response!==1)return;
+    async openPlaintext(name,bytes){const r=await dialog.showMessageBox(win!,{type:'warning',buttons:['취소','원본 열기'],defaultId:0,cancelId:0,title:'원본 문서 열기',message:'외부 프로그램으로 열기 위해 원본 평문 사본을 이 PC에 만듭니다. 앱 종료 시 삭제를 시도하며, 외부 프로그램이 사용 중이면 다음 실행 때 재시도합니다.'+(/\.html?$/i.test(name)?' HTML 원본을 외부 브라우저로 열면 스크립트가 실행되거나 외부 자원을 요청할 수 있습니다. 출처를 확인하세요.':'')});if(r.response!==1)return;
       const dir=path.join(plainRoot,randomUUID());mkdirSync(dir,{mode:0o700});const p=path.join(dir,path.basename(name).replace(/[<>:"/\\|?*]/g,'_'));writeFileSync(p,bytes,{flag:'wx',mode:0o600});const error=await shell.openPath(p);if(error)throw new Error('문서를 여는 프로그램을 찾을 수 없습니다.');}
   });
   const icon=path.join(__dirname,'../renderer/workpack-icon.png');

@@ -6,7 +6,7 @@ import { strToU8, unzipSync,zipSync } from 'fflate';
 import {createCipheriv,createHash,pbkdf2Sync} from 'node:crypto';
 import {deflateRawSync} from 'node:zlib';
 import { configureDocumentModelRoot, configureDocumentWorker, generateHwpx, parseDocument,DocumentParseError,classifyDocumentError } from '../src/main/documents/parser';
-import {embeddedImageDocx} from './fixtures/documents';
+import {embeddedImageDocx,textPptx} from './fixtures/documents';
 
 let runtime: string;
 beforeAll(async () => {
@@ -18,6 +18,21 @@ beforeAll(async () => {
 });
 afterAll(async () => { await rm(runtime, { recursive: true, force: true }); });
 describe('문서 워커', () => {
+  it('HTML과 HTM을 실행하지 않고 본문·표·원본 해시·구조를 보존한다', async () => {
+    for(const name of ['정산.html','정산.HTM']){
+      const bytes=Buffer.from('<html><head><title>제목 제외</title><script>throw new Error("실행금지")</script></head><body><h1>정산 절차</h1><p>후임 검토</p><table><tr><td>금액</td><td>확인</td></tr></table><img src="https://example.invalid/a.png" alt="검토 그림"/></body></html>');
+      const result=await parseDocument(bytes,name);
+      expect(result.markdown).toContain('정산 절차');expect(result.markdown).toContain('후임 검토');expect(result.markdown).not.toMatch(/실행금지|제목 제외|example.invalid/);
+      expect(result.parseInfo).toMatchObject({parser:'workpack-html',sourceSha256:createHash('sha256').update(bytes).digest('hex')});expect(result.chunks.length).toBeGreaterThan(0);expect(result.images).toEqual([]);
+    }
+  });
+  it('갱신한 Kordoc으로 실제 PPTX 두 슬라이드를 파싱하고 슬라이드 출처를 보존한다', async () => {
+    const result=await parseDocument(textPptx(),'업무.pptx');
+    expect(result.markdown).toContain('인수인계 첫 슬라이드');expect(result.markdown).toContain('후임 검토 두 번째 슬라이드');
+    expect(result.parseInfo).toMatchObject({parser:'kordoc',version:'4.18.13',format:'pptx'});
+    expect(result.chunks.some(chunk=>chunk.location.startsWith('슬라이드 1'))).toBe(true);
+    expect(result.chunks.some(chunk=>chunk.location.startsWith('슬라이드 2'))).toBe(true);
+  });
   it('UTF-8 텍스트를 실제 청크로 나누고 쪽 번호를 지어내지 않는다', async () => {
     const result = await parseDocument(new TextEncoder().encode('월말 정산은 금액 대조 후 검토를 요청합니다.\n'.repeat(80)), '정산.txt');
     expect(result.chunks.length).toBeGreaterThan(2);
@@ -34,7 +49,7 @@ describe('문서 워커', () => {
     expect(result.markdown).toContain('회계팀');
     expect(result.chunks.some((chunk) => chunk.location.includes('섹션') && chunk.location.includes('쪽 번호 아님'))).toBe(true);
     expect(result.pages).toBeUndefined();
-    expect(result.parseInfo.version).toBe('4.18.1');
+    expect(result.parseInfo.version).toBe('4.18.13');
     expect(result.parseInfo.pageMode).toBe('section');
     expect((result.ir.blocks as {type:string}[]).some(block=>block.type==='table')).toBe(true);
     expect(result.chunks.every(chunk=>chunk.provenance?.pageMode==='section')).toBe(true);

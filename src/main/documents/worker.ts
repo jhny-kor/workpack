@@ -6,6 +6,9 @@ import { blocksToChunks, markdownToHwpx, parse,VERSION } from 'kordoc';
 import type {ParseSuccess} from 'kordoc';
 import type { Chunk,DocumentImage,DocumentParseInfo } from '../../shared/contracts';
 import {DocumentParseError,classifyDocumentError} from './errors';
+import {isSupportedDocument} from '../../shared/document-formats';
+import {extractHtml} from './html';
+import {APP_VERSION} from '../../shared/app-info';
 
 // Kordoc의 모델 유무에 따른 자동 다운로드를 별도 작업 프로세스에서 항상 차단한다.
 process.env.KORDOC_OFFLINE = '1';
@@ -76,13 +79,14 @@ async function run() {
   const bytes = Buffer.from(workerData.bytes as Uint8Array);
   const extension = extname(workerData.name as string).toLowerCase();
   const sourceSha256=createHash('sha256').update(bytes).digest('hex'),parsedAt=new Date().toISOString();
-  if (['.txt', '.md', '.markdown'].includes(extension)) {
-    const markdown = new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/^\uFEFF/, '');
+  if (['.txt', '.md', '.markdown', '.html', '.htm'].includes(extension)) {
+    const html=['.html','.htm'].includes(extension)?extractHtml(bytes):undefined;
+    const markdown = html?.text??new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/^\uFEFF/, '');
     if (!markdown.trim()) throw new DocumentParseError('empty');
-    const parseInfo:DocumentParseInfo={parser:'workpack-text',version:'0.3.0',format:extension.slice(1),sourceSha256,parsedAt,blockCount:1,options:{encoding:'utf-8'},warnings:[]};
-    return { markdown, chunks: splitText(markdown, '본문', 0,{blockRange:[0,0],breadcrumb:[]}), warnings: [],parseInfo,ir:{schemaVersion:1,blocks:[{type:'paragraph',text:markdown}]},images:[] };
+    const parseInfo:DocumentParseInfo={parser:html?'workpack-html':'workpack-text',version:APP_VERSION,format:extension.slice(1),sourceSha256,parsedAt,blockCount:1,options:{encoding:html?.encoding??'utf-8'},warnings:html?.warnings??[]};
+    return { markdown, chunks: splitText(markdown, '본문', 0,{blockRange:[0,0],breadcrumb:[]}), warnings:parseInfo.warnings.map(w=>w.message),parseInfo,ir:{schemaVersion:1,blocks:[{type:'paragraph',text:markdown}]},images:[] };
   }
-  if (!['.hwp', '.hwpx', '.hml', '.xml', '.pdf', '.docx', '.xls', '.xlsx', '.png', '.jpg', '.jpeg', '.webp'].includes(extension)) {
+  if (!isSupportedDocument(workerData.name as string)) {
     throw new DocumentParseError('unsupported');
   }
   ocrReady = await hasVerifiedOcr();
@@ -108,6 +112,7 @@ async function run() {
     let location = `본문 블록 ${source.blockRange[0] + 1}`;
     if (source.page) {
       if (extension === '.xlsx' || extension === '.xls') location = `시트 ${source.page}`;
+      else if(extension === '.pptx') location = `슬라이드 ${source.page}`;
       else if (result.metadata?.pageMode === 'layout' || extension === '.pdf') location = `${source.page}쪽`;
       else if (result.metadata?.pageMode === 'section') location = `섹션 ${source.page} (쪽 번호 아님)`;
     }
