@@ -141,7 +141,9 @@ try {
   const afterDelete=await receiver.evaluate(async()=>(await window.workpack!.bootstrap()).works);
   expect(afterDelete).toEqual([]);expect(readFileSync(extracted)).toEqual(certificateBytes);
   const htmlFile=path.join(secondProfile,'합성_웹문서.html'),pptxFile=path.join(secondProfile,'합성_발표자료.pptx');
-  writeFileSync(htmlFile,'<html><body><h1>웹 인수인계 절차</h1><p>후임 확인</p><script>throw new Error("실행 금지")</script></body></html>');
+  // 외부 입력이 없는 고정 시험 데이터이며 브라우저로 열지 않고 문서 워커에만 전달합니다.
+  const htmlFixture='<html><body><h1>웹 인수인계 절차</h1><p>후임 확인</p><script>throw new Error("실행 금지")</script></body></html>';
+  writeFileSync(htmlFile,htmlFixture);
   writeFileSync(pptxFile,textPptx());
   await desktop.evaluate(({dialog},files)=>{dialog.showOpenDialog=async(first:BaseWindow|OpenDialogOptions,second?:OpenDialogOptions)=>{const options=second??first as OpenDialogOptions;if(!options.filters?.some(filter=>filter.extensions.includes('html')&&filter.extensions.includes('pptx')&&filter.extensions.includes('hml')&&filter.extensions.includes('markdown')))throw new Error('새 문서 형식이 파일 선택기에 없습니다.');return {canceled:false,filePaths:files};};},[htmlFile,pptxFile]);
   const newFormats=await receiver.evaluate(async()=>{const work=await window.workpack!.createWork({title:'새 형식 검증',purpose:'HTML·PPTX',owner:'합성 담당자',cycle:'수시'});const result=await window.workpack!.addDocuments(work.work.id);return result.documents.map(doc=>({name:doc.name,parser:doc.parseInfo?.parser,markdown:doc.markdown,status:doc.status}));});
