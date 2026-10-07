@@ -106,6 +106,7 @@ export function createPreviewApi(): WorkPackApi {
   return {
     async subscriptionStatus(provider) { await wait(); return { provider,installed:false,authenticated:false,message:`${PV} 실제 CLI 설치·로그인 상태를 검사하지 않았습니다.` }; },
     async loginSubscription(provider) { await wait(); return { provider,installed:false,authenticated:false,message:`${PV} 실제 로그인은 실행하지 않았습니다. 데스크톱 앱에서 공식 CLI로 로그인하세요.` }; },
+    async subscriptionModels(provider) { await operation('settings','connection'); return {models:[provider==='codex'?'preview-codex-model':'preview-claude-subscription-model'],source:provider==='codex'?'cli-catalog':'official-aliases',message:`${PV} 합성 목록이며 실제 계정의 사용 가능 여부는 확인하지 않았습니다.`}; },
     async bootstrap(): Promise<Bootstrap> {
       await wait(150);
       return {

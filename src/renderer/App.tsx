@@ -113,7 +113,7 @@ export default function App() {
     reload: async () => { await load(); }, view, go: (v) => { if (!detail || activeWork.current === detail.work.id) setView(v); }, manualFilter, setManualFilter, focusConfirm, setFocusConfirm, focusDoc, setFocusDoc, focusScenario, setFocusScenario,
   }), [api, preview, boot, detail, setDetail, selectWork, removeWork, load, view, manualFilter, focusConfirm, focusDoc, focusScenario]);
 
-  const banner = preview && (
+  const banner = boot?.demoMode ? <div className="preview-banner" role="status"><span>실제 구독 연결 데모 · 임시 업무 프로필</span><span style={{fontWeight:400}}>이 PC의 공식 CLI 계정을 사용합니다. 연결 테스트는 실제 요청이며 구독 사용량·추가 크레딧을 소모할 수 있습니다. 기존 업무 DB는 변경하지 않습니다.</span></div> : preview && (
     <div className="preview-banner" role="status">
       <span>디자인 미리보기 · 예시 데이터</span>
       <span style={{ fontWeight: 400 }}>Electron 연결이 없어 합성 데이터만 표시합니다. 실제 AI 연결·파일 저장은 수행되지 않습니다.</span>

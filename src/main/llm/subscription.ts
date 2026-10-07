@@ -110,8 +110,36 @@ export async function loginSubscription(provider:SubscriptionProvider,signal?:Ab
   return subscriptionStatus(provider,signal);
 }
 
+/** Catalog choices are not proof that this subscription can run a model. */
+export async function subscriptionModels(provider:SubscriptionProvider,signal?:AbortSignal):Promise<{models:string[];source:'cli-catalog'|'official-aliases';message:string}>{
+  validProvider(provider);
+  const status=await subscriptionStatus(provider,signal);
+  if(!status.authenticated)throw new Error(status.message);
+  if(provider==='claude-code')return {models:['sonnet','opus','haiku','fable','best'],source:'official-aliases',message:'Claude Code 공식 모델 별칭입니다. 설치 버전·계정·조직 정책별 사용 가능 여부는 응답 검사로 확인하세요. Fable·Best는 추가 크레딧을 사용할 수 있습니다. 별칭·자동 대체에 따라 실제 모델 버전은 달라질 수 있으며 기본값은 모델을 지정하지 않고 실행합니다.'};
+  const exe=locate(provider)!;
+  return isolated(async cwd=>{
+    const help=await run(exe,['debug','models','--help'],cwd,'',15000,signal);
+    if(help.code!==0||!help.stdout.includes('--bundled'))throw new Error('모델 목록 조회를 지원하는 최신 Codex가 필요합니다. 기본 모델로 연결 검사는 가능합니다.');
+    const result=await run(exe,['debug','models','-c','model_provider="openai"'],cwd,'',30000,signal);
+    if(result.code!==0)throw new Error('Codex 모델 목록을 불러오지 못했습니다. 로그인·네트워크를 확인하세요.');
+    try{
+      const catalog=JSON.parse(result.stdout) as {models?:unknown};
+      if(!Array.isArray(catalog.models))throw new Error();
+      const models=[...new Set(catalog.models.flatMap(entry=>{
+        if(!entry||typeof entry!=='object')return [];
+        const item=entry as {slug?:unknown;visibility?:unknown};
+        return item.visibility==='list'&&typeof item.slug==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$/.test(item.slug)?[item.slug]:[];
+      }))];
+      if(!models.length)throw new Error();
+      return {models,source:'cli-catalog',message:'설치된 Codex의 모델 목록입니다. 캐시·동봉 목록일 수 있으며 계정 사용 권한을 보장하지 않습니다. 선택한 모델의 응답 검사로 확인하세요.'};
+    }catch{throw new Error('Codex 모델 목록 형식이 올바르지 않습니다.');}
+  });
+}
+
 export async function chatSubscription(settings:AppSettings,system:string,user:string,signal?:AbortSignal):Promise<string>{
   const provider=validProvider(settings.subscriptionProvider??'codex');
+  const model=settings.model.trim();
+  if(model&&!/^[a-zA-Z0-9][a-zA-Z0-9._:/[\]-]*$/.test(model))throw new Error('구독 모델 ID에는 영문·숫자와 모델 구분 문자만 입력하세요.');
   const status=await subscriptionStatus(provider,signal);
   if(!status.authenticated)throw new Error(status.message);
   const exe=locate(provider)!;
@@ -124,6 +152,7 @@ export async function chatSubscription(settings:AppSettings,system:string,user:s
     const args=provider==='codex'
       ?['exec','--ignore-user-config','--ignore-rules','--ephemeral','--skip-git-repo-check','--sandbox','read-only','--json','--color','never',...['shell_tool','unified_exec','hooks','plugins','apps','browser_use','computer_use','image_generation','multi_agent','memories','code_mode'].flatMap(feature=>['--disable',feature]),'-c','tools.view_image=false','-c','web_search="disabled"','-c','model_provider="openai"','-']
       :['--print','--safe-mode','--tools','','--strict-mcp-config','--mcp-config','{"mcpServers":{}}','--disable-slash-commands','--no-session-persistence','--output-format','json'];
+    if(model){if(provider==='codex')args.splice(args.length-1,0,'--model',model);else args.push('--model',model);}
     const result=await run(exe,args,cwd,prompt,180000,signal);
     if(result.code!==0)throw new Error('구독 AI 요청이 실패했습니다. 로그인·구독 사용량·네트워크를 확인하세요.');
     if(provider==='claude-code'){

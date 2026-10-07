@@ -12,6 +12,7 @@ import {chatSubscription,loginSubscription,subscriptionStatus} from '../src/main
 import {aiConfigured} from '../src/shared/ai-providers';
 vi.mock('../src/main/llm/subscription',()=>({
   subscriptionStatus:vi.fn(async provider=>({provider,installed:true,authenticated:true,message:'합성 구독 인증'})),
+  subscriptionModels:vi.fn(async()=>({models:['synthetic-subscription-model'],source:'cli-catalog',message:'합성 목록 · 접근 미확인'})),
   loginSubscription:vi.fn(async provider=>({provider,installed:true,authenticated:true,message:'합성 로그인'})),
   chatSubscription:vi.fn(async()=>JSON.stringify({answer:'정산 자료를 대조합니다. [1]',usedCitationIds:['1'],missing:[]})),
 }));
@@ -21,6 +22,10 @@ function fixture(){const root=mkdtempSync(join(tmpdir(),'workpack-ai-profile-'))
 function document(store:Store){const detail=store.createWork({title:'합성 업무',purpose:'검증',owner:'합성 담당자',cycle:'매월'}),id=randomUUID();detail.documents.push({id,name:'근거.txt',status:'ready',markdown:'정산 자료를 대조합니다.',createdAt:new Date().toISOString(),secretReviewRequired:false});store.saveWork(detail);store.replaceChunks(detail.work.id,id,[{id:randomUUID(),documentId:id,text:'정산 자료를 대조합니다.',location:'본문'}]);return detail.work.id;}
 afterEach(async()=>{vi.clearAllMocks();await Promise.all(servers.splice(0).map(server=>new Promise<void>(r=>{server.close(()=>r());server.closeAllConnections();})));for(const store of stores.splice(0))store.close();for(const root of roots.splice(0))rmSync(root,{recursive:true,force:true});});
 describe('제공사별 개인 키와 실제 서비스 분기',()=>{
+  it('구독 목록 조회는 응답 생성 없이 반환하고 잘못된 제공사는 거부한다',async()=>{
+    const {service}=fixture();expect(await service.subscriptionModels('codex')).toMatchObject({models:['synthetic-subscription-model']});expect(chatSubscription).not.toHaveBeenCalled();expect((await service.bootstrap()).settings.connectionCheck?.state).toBe('unverified');
+    await expect(service.subscriptionModels('bad' as 'codex')).rejects.toThrow('구독 서비스');
+  });
   it('모델을 입력하지 않아도 목록을 조회하고 응답 생성 확인 상태는 바꾸지 않는다',async()=>{
     const {store,service}=fixture();const requests:string[]=[];
     const server=createServer((req,res)=>{requests.push(req.url??'');res.end(JSON.stringify({data:[{id:'synthetic-chat-model'}]}));});servers.push(server);await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const address=server.address();if(!address||typeof address==='string')throw new Error();

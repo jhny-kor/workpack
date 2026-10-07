@@ -17,6 +17,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "start": "tsx scripts/start.ts",
+    "demo": "npm run build && tsx scripts/demo.ts",
     "build": "vite build && tsx scripts/build-main.ts",
     "prepare:icons": "tsx scripts/prepare-icons.ts",
     "typecheck": "tsc --noEmit",

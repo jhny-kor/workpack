@@ -202,10 +202,13 @@ npm start
 | 명령 | 용도 |
 |---|---|
 | `npm start` | 실제 앱. 파일 처리·DB·모델·사내 연결 사용 |
+| `npm run demo` | 기존 업무 DB와 분리된 실제 구독 연결 데모. 공식 CLI 로그인·구독 모델 조회·선택 모델의 실제 응답 검사 |
 | `npm run dev` | `http://127.0.0.1:5173/`의 합성 디자인 미리보기. 실제 업무 처리 아님 |
 | `npm run typecheck` / `npm run lint` / `npm test` | 타입·정적 규칙·자동 시험 |
 | `npm run test:ui` | Playwright 화면 흐름 시험. 개발 PC에 해당 브라우저 실행 환경 필요 |
 | `npm run test:desktop` | 합성 자료·별도 임시 프로필을 사용하는 실제 Electron 시험 |
+
+구독을 직접 확인하려면 `npm run demo`로 열린 **Mac/Windows 실제 앱**을 사용하세요. 브라우저 미리보기에서는 실제 로그인하지 않습니다. 데모는 기존 CLI 로그인을 확인하고, 서비스 선택 → 구독 모델 목록 조회 → 모델 선택 → 연결 테스트 순서로 사용합니다. 모델을 비우면 기본 모델을 사용합니다. 목록 자체가 계정의 사용 권한을 보장하지 않으며 연결 테스트도 사용량을 소모합니다. Fable·Best 등은 추가 크레딧이 사용될 수 있습니다. 데모 업무 저장소는 임시 폴더에 별도로 만들고 기존 업무·CLI 로그인을 자동 삭제하지 않습니다.
 
 실제 동봉 임베딩 시험은 macOS/Linux에서 `WORKPACK_TEST_MODEL=1 npm test`로 실행합니다. Windows PowerShell에서는 다음과 같이 실행합니다.
 

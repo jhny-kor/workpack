@@ -3,7 +3,7 @@ import path from 'node:path';
 import {mkdirSync,writeFileSync,readdirSync,unlinkSync,rmdirSync,existsSync,lstatSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {WORKPACK_METHODS,type WorkPackApi} from '../shared/contracts';
-import {Store} from './storage/store';
+import {Store,DEFAULT_SETTINGS} from './storage/store';
 import {Service} from './service';
 import {configureDocumentWorker,configureDocumentModelRoot} from './documents/parser';
 import {configureModelRoot,configureEmbeddingWorker} from './embedding/local';
@@ -15,6 +15,7 @@ import {handleSquirrelEvent,packagePathFromArgs,registerWindowsAssociation,squir
 let win:BrowserWindow|undefined,store:Store|undefined;
 // 개발 smoke 시험만 임시 프로필을 사용합니다. 설치된 제품은 이 환경변수를 무시합니다.
 const testProfile=process.env.WORKPACK_TEST_USER_DATA;
+const realDemo=!app.isPackaged&&!!testProfile&&process.env.WORKPACK_DEMO==='1';
 if(!app.isPackaged&&testProfile){
   if(!path.isAbsolute(testProfile)||!/^workpack-/i.test(path.basename(testProfile))||!lstatSync(testProfile).isDirectory()||lstatSync(testProfile).isSymbolicLink()||path.resolve(testProfile)===path.resolve(app.getPath('userData')))throw new Error('개발 검증 프로필은 기존의 workpack- 접두사 임시 디렉터리여야 합니다.');
   app.setPath('userData',testProfile);
@@ -46,11 +47,12 @@ app.whenReady().then(async()=>{
   process.env.KORDOC_OFFLINE='1';process.env.KORDOC_MODEL_CACHE=path.join(models,'kordoc');
   const ocr=path.join(models,'kordoc','ppocr');process.env.KORDOC_OCR_READY=existsSync(ocr)&&readdirSync(ocr).length>0?'1':'0';
   store=new Store(root,{encrypt:s=>safeStorage.encryptString(s),decrypt:b=>safeStorage.decryptString(Buffer.from(b))});
+  if(realDemo&&!store.getSettings().setupStep&&!store.getSettings().setupComplete)store.saveSettings({...DEFAULT_SETTINGS,connectionMode:'subscription',subscriptionProvider:'codex',allowExternalAi:false,setupStep:2});
   const runtimeChecks=inspectRuntime(store,models,workerRoot);
   const plainRoot=path.join(root,'opened-originals');mkdirSync(plainRoot,{recursive:true,mode:0o700});
   // 사용자가 명시적으로 연 원본만 평문으로 저장하고 시작·종료 시 회수합니다.
   const cleanup=()=>{for(const dir of readdirSync(plainRoot)){const p=path.join(plainRoot,dir);if(!/^[a-f0-9-]{36}$/.test(dir))continue;try{for(const file of readdirSync(p))unlinkSync(path.join(p,file));rmdirSync(p);}catch{/* 외부 앱이 사용 중이면 다음 실행 때 재시도합니다. */}}};cleanup();
-  const service=new Service(store,{platform:process.platform,
+  const service=new Service(store,{platform:process.platform,demoMode:realDemo,
     runtimeChecks:()=>runtimeChecks,
     pendingPackages:()=>pendingPackages.list(),
     consumePackage:requestId=>{pendingPackages.consume(requestId);notifyPackage();},
@@ -65,7 +67,7 @@ app.whenReady().then(async()=>{
   });
   const icon=path.join(__dirname,'../renderer/workpack-icon.png');
   if(process.platform==='darwin')app.dock?.setIcon(icon);
-  win=new BrowserWindow({width:1440,height:1024,minWidth:900,minHeight:650,title:'WorkPack',icon,show:false,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
+  win=new BrowserWindow({width:1440,height:1024,minWidth:900,minHeight:650,title:realDemo?'WorkPack · 실제 구독 연결 데모':'WorkPack',icon,show:false,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
   win.setMenuBarVisibility(false);win.webContents.setWindowOpenHandler(()=>({action:'deny'}));win.webContents.on('will-navigate',event=>event.preventDefault());win.webContents.session.setPermissionRequestHandler((_webContents,_permission,callback)=>callback(false));
   ipcMain.handle(CHANNEL,async(event,method:unknown,args:unknown)=>{
     if(event.sender!==win?.webContents||event.senderFrame!==win.webContents.mainFrame||typeof method!=='string'||!methods.includes(method as keyof WorkPackApi)||!Array.isArray(args)||args.length>4)throw new Error('허용되지 않은 앱 요청입니다.');

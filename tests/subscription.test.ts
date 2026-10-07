@@ -15,7 +15,7 @@ vi.mock('node:child_process',()=>({spawn:(command:string,args:string[],options:R
   if(!response.hold)setImmediate(()=>{child.stdout.write(response.stdout??'');child.stderr.write(response.stderr??'');child.emit('close',response.code??0);});
   return child;
 }}));
-import {chatSubscription,loginSubscription,subscriptionEnvironment,subscriptionStatus} from '../src/main/llm/subscription';
+import {chatSubscription,loginSubscription,subscriptionEnvironment,subscriptionModels,subscriptionStatus} from '../src/main/llm/subscription';
 
 let root:string;
 const platform=process.platform;
@@ -26,6 +26,49 @@ beforeEach(()=>{
 });
 afterEach(()=>{Object.defineProperty(process,'platform',{value:platform});vi.unstubAllEnvs();vi.useRealTimers();rmSync(root,{recursive:true,force:true});});
 describe('구독 공식 CLI 연결의 인증·실행 경계',()=>{
+  it('Codex 카탈로그의 표시용 모델만 반환하며 모델 조회로 질문·로그인을 실행하지 않는다',async()=>{
+    fake.responses=[{stderr:'Logged in using ChatGPT'},{stdout:'--bundled'},{stdout:JSON.stringify({models:[{slug:'gpt-model',visibility:'list'},{slug:'hidden-model',visibility:'hide'},{slug:'gpt-model',visibility:'list'},{slug:'--bad-option',visibility:'list'},{slug:'token\nsecret',visibility:'list'}]})}];
+    expect(await subscriptionModels('codex')).toMatchObject({models:['gpt-model'],source:'cli-catalog'});
+    expect(fake.calls[2].args).toEqual(['debug','models','-c','model_provider="openai"']);
+    expect(fake.calls.every(call=>call.input===''&&call.options.shell===false)).toBe(true);
+    expect(fake.calls.every(call=>!existsSync(call.options.cwd as string))).toBe(true);
+  });
+  it('Claude 공식 별칭은 구독 인증 뒤 반환하며 실제 사용 권한으로 표시하지 않는다',async()=>{
+    fake.responses=[{stdout:'{"loggedIn":true,"authMethod":"claude.ai"}'}];
+    const result=await subscriptionModels('claude-code');expect(result).toMatchObject({models:['sonnet','opus','haiku','fable','best'],source:'official-aliases'});expect(result.message).toContain('응답 검사');expect(result.message).toContain('크레딧');expect(fake.calls).toHaveLength(1);
+  });
+  it('인증 실패·구버전·손상된 카탈로그는 추론이나 민감한 원문 노출 없이 거부한다',async()=>{
+    fake.responses=[{stderr:'Logged in using an API key'}];await expect(subscriptionModels('codex')).rejects.toThrow('구독 로그인');expect(fake.calls).toHaveLength(1);
+    fake.responses=[{stderr:'Logged in using ChatGPT'},{stdout:'old CLI'}];await expect(subscriptionModels('codex')).rejects.toThrow('최신 Codex');
+    for(const stdout of ['sensitive token','{"models":{}}','{"models":[]}']){
+      fake.responses=[{stderr:'Logged in using ChatGPT'},{stdout:'--bundled'},{stdout}];
+      await expect(subscriptionModels('codex')).rejects.toThrow('모델 목록 형식');
+    }
+  });
+  it('모델 목록 시간 초과와 취소는 임시 경로를 정리한다',async()=>{
+    vi.useFakeTimers();fake.responses=[{stderr:'Logged in using ChatGPT'},{stdout:'--bundled'},{hold:true}];
+    const pending=subscriptionModels('codex');const rejected=expect(pending).rejects.toThrow('초과');await vi.advanceTimersByTimeAsync(30001);await rejected;
+    expect(fake.calls.every(call=>!existsSync(call.options.cwd as string))).toBe(true);
+    vi.useRealTimers();fake.calls=[];fake.responses=[{stderr:'Logged in using ChatGPT'},{stdout:'--bundled'},{hold:true}];
+    const controller=new AbortController();const cancelled=subscriptionModels('codex',controller.signal);const abortResult=expect(cancelled).rejects.toThrow('취소');
+    while(fake.calls.length<3)await new Promise<void>(resolve=>setImmediate(resolve));
+    controller.abort();await abortResult;expect(fake.calls.every(call=>!existsSync(call.options.cwd as string))).toBe(true);
+  });
+  it.each(['codex','claude-code'] as const)('선택 모델을 %s의 고정 인자로 전달하고 빈 모델은 CLI 기본값을 유지한다',async provider=>{
+    const auth=provider==='codex'?{stderr:'Logged in using ChatGPT'}:{stdout:'{"loggedIn":true,"authMethod":"claude.ai"}'};
+    const help={stdout:'--ignore-user-config --ignore-rules --ephemeral --safe-mode --tools --strict-mcp-config --no-session-persistence --disable-slash-commands'};
+    const answer=provider==='codex'?{stdout:'{"type":"item.completed","item":{"type":"agent_message","text":"OK"}}'}:{stdout:'{"result":"OK"}'};
+    for(const model of ['selected-model','']){
+      fake.responses=[auth,help,answer];fake.calls=[];
+      expect(await chatSubscription({...DEFAULT_SETTINGS,subscriptionProvider:provider,model},'system','question')).toBe('OK');
+      const args=fake.calls[2].args;
+      if(model)expect(args[args.indexOf('--model')+1]).toBe(model);else expect(args).not.toContain('--model');
+    }
+  });
+  it('모델의 제어 문자·옵션 주입을 어떤 CLI 실행 전에도 거부한다',async()=>{
+    for(const model of ['--settings=secret','model\n--tools','model\u0000','$(command)','model with space'])await expect(chatSubscription({...DEFAULT_SETTINGS,model},'system','question')).rejects.toThrow('모델 ID');
+    expect(fake.calls).toHaveLength(0);
+  });
   it('API 키와 토큰·제공사 덮어쓰기는 제거하고 공식 인증 저장소 위치는 유지한다',()=>{
     const env=subscriptionEnvironment({PATH:'fixed',CODEX_HOME:'auth-location',OPENAI_API_KEY:'secret',ANTHROPIC_API_KEY:'secret',CLAUDE_CODE_OAUTH_TOKEN:'secret',ANTHROPIC_BASE_URL:'bad',NODE_OPTIONS:'--require bad',AZURE_OPENAI_ENDPOINT:'bad',AWS_SECRET_ACCESS_KEY:'secret'});
     expect(env).toMatchObject({PATH:'fixed',CODEX_HOME:'auth-location'});

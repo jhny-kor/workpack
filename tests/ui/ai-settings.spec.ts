@@ -105,3 +105,39 @@ test('작은 창에서 API 제공사와 로그인 선택 화면이 가로로 넘
   await expect(page.getByRole('button',{name:'Claude Code 로그인',exact:true})).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(900);
 });
+
+test('구독 모델을 명시적으로 조회하고 서비스 변경 시 이전 모델을 비운다',async({page})=>{
+  await page.getByLabel('채팅 모델 ID',{exact:true}).fill('synthetic-api-model');
+  await page.getByRole('tab',{name:'구독 로그인',exact:true}).click();
+  const model=page.getByLabel('구독 채팅 모델 ID (선택)',{exact:true});
+  const lookup=page.getByRole('button',{name:'구독 모델 목록 조회',exact:true});
+  await expect(model).toHaveValue('');
+  await expect(model).toHaveAttribute('placeholder','비우면 CLI 기본 모델');
+  await expect(lookup).toBeDisabled();
+  await expect(page.locator('#subscription-model-list option')).toHaveCount(0);
+  await page.getByLabel('외부 AI로 질문과 선택한 문서 근거를 전송하는 데 동의합니다.').check();
+  await lookup.click();
+  await expect(page.getByText(/합성 구독 모델 목록입니다/)).toBeVisible();
+  await expect(page.locator('#subscription-model-list option')).toHaveAttribute('value','preview-codex-model');
+  await model.fill('preview-codex-model');
+  await page.getByRole('button',{name:'연결 테스트',exact:true}).click();
+  await expect(page.getByText(/실제 AI에 연결하지 않았습니다/)).toBeVisible();
+  await expect(page.locator('#subscription-model-list option')).toHaveCount(1);
+  await expect(page.getByText('로그인 확인됨',{exact:true})).toHaveCount(0);
+  await page.getByRole('radio',{name:/Claude Code/}).check();
+  await expect(model).toHaveValue('');
+  await expect(page.locator('#subscription-model-list option')).toHaveCount(0);
+  await lookup.click();
+  await expect(page.locator('#subscription-model-list option')).toHaveAttribute('value','preview-claude-subscription-model');
+});
+
+test('구독 모델 조회 취소 후 이전 목록을 다시 적용하지 않는다',async({page})=>{
+  await page.getByRole('tab',{name:'구독 로그인',exact:true}).click();
+  await page.getByLabel('외부 AI로 질문과 선택한 문서 근거를 전송하는 데 동의합니다.').check();
+  await page.getByRole('button',{name:'구독 모델 목록 조회',exact:true}).click();
+  await page.getByRole('button',{name:'작업 취소',exact:true}).click();
+  await expect(page.getByText(/연결 작업을 취소했습니다/)).toBeVisible();
+  await page.getByRole('radio',{name:/Claude Code/}).check();
+  await expect(page.locator('#subscription-model-list option')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'구독 모델 목록 조회',exact:true})).toBeEnabled();
+});

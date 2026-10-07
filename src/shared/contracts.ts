@@ -28,10 +28,11 @@ export interface Answer {text:string;citations:Citation[];gaps:string[];mode:'ai
 export interface QuestionRecord {id:string;question:string;answer:Answer;createdAt:string;}
 export interface RuntimeCheck {name:string;ready:boolean;detail:string;}
 export interface PackageOpenRequest {id:string;name:string;}
-export interface Bootstrap {settings:PublicSettings;works:Work[];checks:RuntimeCheck[];platform:string;pendingPackages?:PackageOpenRequest[];}
+export interface Bootstrap {settings:PublicSettings;works:Work[];checks:RuntimeCheck[];platform:string;pendingPackages?:PackageOpenRequest[];demoMode?:boolean;}
 export interface WorkPackApi {
   bootstrap():Promise<Bootstrap>;
   subscriptionStatus(provider:SubscriptionProvider):Promise<SubscriptionStatus>;
+  subscriptionModels(provider:SubscriptionProvider):Promise<{models:string[];source:'cli-catalog'|'official-aliases';message:string}>;
   loginSubscription(provider:SubscriptionProvider):Promise<SubscriptionStatus>;
   getModels(settings:AppSettings & {apiKey?:string}):Promise<{models:string[]}>;
   saveSettings(settings:AppSettings & {apiKey?:string}):Promise<PublicSettings>;
@@ -73,5 +74,5 @@ export interface WorkPackApi {
   dismissPackage(requestId:string):Promise<void>;
   rebuildIndex(id:string):Promise<WorkDetail>;
 }
-export const WORKPACK_METHODS = ['bootstrap','subscriptionStatus','loginSubscription','getModels','saveSettings','testConnection','testEmbedding','createWork','deleteWork','duplicateWork','updateWork','generateMissingQuestions','getWork','loadSampleWork','addDocuments','addDocumentFolder','deleteDocument','replaceDocument','retryDocument','getOperation','cancelOperation','reviewDocument','openDocument','getDocumentStructure','getDocumentImage','search','ask','listQuestions','saveConfirmation','saveScenario','generateScenario','previewScenario','exportScenario','saveCredential','attachCredentialFiles','exportCredentialFile','removeCredentialFile','revealCredential','exportWork','importWork','dismissPackage','rebuildIndex'] as const satisfies readonly (keyof WorkPackApi)[];
+export const WORKPACK_METHODS = ['bootstrap','subscriptionStatus','subscriptionModels','loginSubscription','getModels','saveSettings','testConnection','testEmbedding','createWork','deleteWork','duplicateWork','updateWork','generateMissingQuestions','getWork','loadSampleWork','addDocuments','addDocumentFolder','deleteDocument','replaceDocument','retryDocument','getOperation','cancelOperation','reviewDocument','openDocument','getDocumentStructure','getDocumentImage','search','ask','listQuestions','saveConfirmation','saveScenario','generateScenario','previewScenario','exportScenario','saveCredential','attachCredentialFiles','exportCredentialFile','removeCredentialFile','revealCredential','exportWork','importWork','dismissPackage','rebuildIndex'] as const satisfies readonly (keyof WorkPackApi)[];
 declare global {interface Window {workpack?:WorkPackApi;workpackFiles?:{paths(files:File[]):string[]};workpackEvents?:{onPackageOpen(callback:(request:PackageOpenRequest)=>void):()=>void};}}

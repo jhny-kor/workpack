@@ -7,7 +7,7 @@ import type {AppSettings,Answer,Bootstrap,Chunk,Citation,Confirmation,Credential
 import {Store} from './storage/store';
 import {redact} from './storage/vault';
 import {chat,embeddings,listModels} from './llm/client';
-import {chatSubscription,subscriptionStatus,loginSubscription} from './llm/subscription';
+import {chatSubscription,subscriptionStatus,subscriptionModels,loginSubscription} from './llm/subscription';
 import {apiProvider,apiBaseUrl,subscriptionMode,requiresExternalConsent,aiConfigured} from '../shared/ai-providers';
 import {parseDocument,generateHwpx,type ParsedDocument} from './documents/parser';
 import {DocumentParseError,classifyDocumentError} from './documents/errors';
@@ -17,7 +17,7 @@ import {encodeVector} from './storage/vectors';
 import {exportWork as exportPackage,importWork as importPackage} from './workpack/transfer';
 import {SCENARIO_TEMPLATES} from '../shared/templates';
 import {isSupportedDocument} from '../shared/document-formats';
-export interface Host {chooseDocuments():Promise<string[]>;chooseFolder?():Promise<string|null>;chooseCredentialFiles?():Promise<string[]>;saveFile(name:string,extension:string):Promise<string|null>;choosePackage(requestId?:string):Promise<string|null>;pendingPackages?():PackageOpenRequest[];consumePackage?(requestId?:string):void;dismissPackage?(requestId:string):void;runtimeChecks?():Promise<RuntimeCheck[]>;openPlaintext(name:string,bytes:Uint8Array):Promise<void>;platform:string;}
+export interface Host {chooseDocuments():Promise<string[]>;chooseFolder?():Promise<string|null>;chooseCredentialFiles?():Promise<string[]>;saveFile(name:string,extension:string):Promise<string|null>;choosePackage(requestId?:string):Promise<string|null>;pendingPackages?():PackageOpenRequest[];consumePackage?(requestId?:string):void;dismissPackage?(requestId:string):void;runtimeChecks?():Promise<RuntimeCheck[]>;openPlaintext(name:string,bytes:Uint8Array):Promise<void>;platform:string;demoMode?:boolean;}
 const json=(value:unknown)=>Buffer.from(JSON.stringify(value));
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value);
 const text=(value:unknown):string=>{if(typeof value!=='string')throw new Error('입력 형식이 올바르지 않습니다.');return value;};
@@ -41,9 +41,10 @@ export class Service implements WorkPackApi {
   async getOperation(id=''){const current=this.operations.get(id)?.state;if(id===''&&this.importIndexId&&current?.kind==='import'&&current.status==='running'){const index=this.operations.get(this.importIndexId)?.state;return {...(index??current),kind:'import' as const,status:'running' as const,message:'업무 가져오기는 저장되었습니다. '+(index?.status==='cancelled'?'검색 준비 취소를 마무리하고 있습니다.':index?.message??'이 PC의 검색 모델로 색인을 준비하고 있습니다.')};}return {...(current??{kind:'documents',status:'idle',completed:0})} as Operation;}
   async cancelOperation(id=''){this.operations.get(id)?.controller.abort();if(id===''&&this.importIndexId)this.operations.get(this.importIndexId)?.controller.abort();}
   private settingsSignature(){return createHash('sha256').update(JSON.stringify(this.store.getSettings())).update('\0').update(this.store.apiKey()).digest('hex');}
-  async bootstrap():Promise<Bootstrap>{return {settings:this.publicSettings(),works:this.store.listWorks(),platform:this.host.platform,pendingPackages:this.host.pendingPackages?.()??[],checks:this.host.runtimeChecks?await this.host.runtimeChecks():[{name:'문서 변환',ready:true,detail:'Kordoc 동봉'},{name:'검색 데이터 저장소',ready:true,detail:'SQLite·FTS5'},{name:'로컬 의미검색',...getLocalModelStatus()},{name:'글자 인식',ready:process.env.KORDOC_OCR_READY==='1',detail:process.env.KORDOC_OCR_READY==='1'?'동봉 OCR 준비됨':'OCR 자산 준비 및 검증 필요'}]};}
+  async bootstrap():Promise<Bootstrap>{return {settings:this.publicSettings(),works:this.store.listWorks(),platform:this.host.platform,...(this.host.demoMode?{demoMode:true}:{}),pendingPackages:this.host.pendingPackages?.()??[],checks:this.host.runtimeChecks?await this.host.runtimeChecks():[{name:'문서 변환',ready:true,detail:'Kordoc 동봉'},{name:'검색 데이터 저장소',ready:true,detail:'SQLite·FTS5'},{name:'로컬 의미검색',...getLocalModelStatus()},{name:'글자 인식',ready:process.env.KORDOC_OCR_READY==='1',detail:process.env.KORDOC_OCR_READY==='1'?'동봉 OCR 준비됨':'OCR 자산 준비 및 검증 필요'}]};}
   private checkSubscription(provider:SubscriptionProvider){if(!['codex','claude-code'].includes(provider))throw new Error('지원하는 구독 서비스를 선택하세요.');}
   async subscriptionStatus(provider:SubscriptionProvider){this.checkSubscription(provider);return subscriptionStatus(provider);}
+  async subscriptionModels(provider:SubscriptionProvider){this.checkSubscription(provider);const op=this.begin('connection','settings',1);try{op.state.message='구독 모델 목록을 조회하고 있습니다. 실제 사용 가능 여부는 연결 테스트로 확인하세요.';const result=await subscriptionModels(provider,op.controller.signal);this.cancelled(op.controller.signal);op.state.completed=1;this.finish(op);return result;}catch(error){this.finish(op,error);throw error;}}
   async loginSubscription(provider:SubscriptionProvider){this.checkSubscription(provider);const op=this.begin('connection','settings',1);try{op.state.message='공식 로그인 화면에서 인증하세요. WorkPack은 비밀번호를 받지 않습니다.';const result=await loginSubscription(provider,op.controller.signal);this.cancelled(op.controller.signal);op.state.completed=1;this.finish(op);return result;}catch(error){this.finish(op,error);throw error;}}
   private validateAiSettings(input:AppSettings){
     if(input.connectionMode!==undefined&&!['api','subscription'].includes(input.connectionMode)||input.apiProvider!==undefined&&!['openai','anthropic','google','local'].includes(input.apiProvider)||input.subscriptionProvider!==undefined&&!['codex','claude-code'].includes(input.subscriptionProvider)||input.allowExternalAi!==undefined&&typeof input.allowExternalAi!=='boolean')throw new Error('AI 연결 방식이 올바르지 않습니다.');

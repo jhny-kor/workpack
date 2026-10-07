@@ -19,6 +19,13 @@ WorkPack 0.3.4 기준입니다. API 키 방식은 모의 HTTP 서버로 검증�
 
 공식 CLI는 WorkPack 설치파일에 포함하지 않습니다. 구독 기능을 사용하는 PC에만 별도로 설치해야 합니다. 로그인 버튼은 설치를 자동 진행하지 않으며, CLI 미설치 또는 필요한 안전 실행 옵션이 없는 구버전이면 안내하고 중단합니다. 공식 로그인 화면이 열리지 않으면 공식 CLI에서 로그인한 뒤 **로그인 상태 확인**을 누르세요. 계정의 이용 권한·구독 한도·기업 정책에 따라 연결이 제한될 수 있습니다.
 
+구독에서는 **구독 모델 목록 조회**를 누른 뒤 **구독 채팅 모델 ID (선택)**에서 모델을 선택하거나 직접 입력할 수 있습니다. 빈 값은 CLI 기본 모델입니다. 선택한 ID를 공식 CLI의 `--model` 인수로 전달하고 서비스 변경 시 다른 서비스의 모델 선택을 지웁니다. Codex 목록은 설치된 CLI의 카탈로그이며 캐시·동봉 목록일 수 있습니다. Claude는 공식 별칭 `sonnet`·`opus`·`haiku`·`fable`·`best`를 표시합니다. 어느 목록도 계정 권한을 확정하지 않으며, 연결 테스트는 선택한 모델 하나의 실제 응답만 검사합니다. Claude 별칭과 CLI 자동 대체 때문에 성공 결과만으로 특정 엔진 버전을 확정하지 않습니다. Fable·Best는 추가 크레딧을 사용할 수 있으므로 조건을 확인한 뒤 직접 검사하세요.
+
+개발 데모는 `npm run demo`로 실행합니다. 브라우저 미리보기와 달리 실제 공식 CLI 계정을 사용하며 업무 DB는 새 임시 프로필로 분리합니다. 이미 로그인되어 있으면 기존 인증을 재사용하고, 새 로그인을 원하면 해당 서비스 로그인 버튼으로 공식 인증 화면을 엽니다. 실제 모델 응답은 자동 실행하지 않습니다.
+
+- [Codex 모델 목록과 사용 권한의 구분](https://learn.chatgpt.com/docs/app-server)
+- [Claude 공식 모델 별칭·사용 크레딧](https://code.claude.com/docs/en/model-config)
+
 - [Codex 공식 로그인](https://developers.openai.com/codex/auth/)
 - [Codex 비대화형 실행](https://developers.openai.com/codex/noninteractive/)
 - [Claude Code 공식 로그인](https://code.claude.com/docs/en/authentication)
