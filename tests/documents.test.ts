@@ -12,7 +12,7 @@ let runtime: string;
 beforeAll(async () => {
   runtime = await mkdtemp(resolve('.document-tests-'));
   const worker = join(runtime, 'document-worker.cjs');
-  await build({ entryPoints: ['src/main/documents/worker.ts'], outfile: worker, bundle: true, format: 'cjs', platform: 'node', external: ['kordoc'] });
+  await build({ entryPoints: ['src/main/documents/worker.ts'], outfile: worker, bundle: true, format: 'cjs', platform: 'node', external: ['kordoc'], define: {'import.meta.url':'__workpackModuleUrl'}, banner: {js:'const __workpackModuleUrl = require("node:url").pathToFileURL(__filename).href;'} });
   configureDocumentWorker(worker);
   configureDocumentModelRoot(join(runtime, 'no-models'));
 });

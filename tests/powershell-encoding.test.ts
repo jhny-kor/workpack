@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
+import { powershellTestArgs } from '../scripts/test-runtime';
 
 const scriptPath = resolve('scripts/windows-build.ps1');
 const scriptBytes = readFileSync(scriptPath);
@@ -9,7 +10,7 @@ const availableShells = ['pwsh', ...(process.platform === 'win32' ? ['powershell
   spawnSync(shell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', '$PSVersionTable.PSVersion.Major'], { timeout: 10_000 }).status === 0);
 
 function execute(shell: string, source: string) {
-  const result = spawnSync(shell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(source, 'utf16le').toString('base64')], {
+  const result = spawnSync(shell, powershellTestArgs(source), {
     encoding: 'utf8', timeout: 20_000, env: { ...process.env, WORKPACK_PS_TEST_SCRIPT: scriptPath },
   });
   expect(result.error).toBeUndefined();
