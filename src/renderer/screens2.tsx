@@ -352,6 +352,7 @@ export function Settings() {
   const { busy, error, run } = useRun();
   const s = c.settings;
   const [draft, setDraft] = useState<Draft>(() => ({
+    connectionMode:s?.connectionMode??'api',apiProvider:s?.apiProvider??'local',subscriptionProvider:s?.subscriptionProvider??'codex',allowExternalAi:s?.allowExternalAi??false,
     baseUrl: s?.baseUrl ?? '', model: s?.model ?? '', embeddingProvider: s?.embeddingProvider ?? 'local', embeddingModel: s?.embeddingModel ?? '',
     embeddingBaseUrl: s?.embeddingBaseUrl ?? '', caPath: s?.caPath ?? '', setupComplete: true, apiKey: '',
   }));
@@ -370,19 +371,19 @@ export function Settings() {
   };
   return (
     <>
-      <div className="page-head"><div><h1>설정</h1><p className="lead">사내 AI와 검색 방식을 바꿉니다.</p></div></div>
-      <section className="card" aria-label="프로그램 정보"><h2>프로그램 정보</h2><p>WorkPack · 버전 {APP_VERSION}</p><p>개발자 · {APP_DEVELOPER}</p></section>
+      <div className="page-head"><div><h1>AI 연결 설정</h1><p className="lead">구독 또는 API 중 연결 방식을 선택하세요.</p></div></div>
       {error && <Note tone="fail">{error}</Note>}
       {msg && <Note tone="ok">{msg}</Note>}
-      {c.detail && <IndexStatus detail={c.detail} />}
       <OperationStatus workId={c.detail?.work.id} active={busy === 'idx'} />
       <div className="card"><AiForm draft={draft} setDraft={setDraft} hasKey={!!s?.hasApiKey} /></div>
-      <div className="card form"><h2>검색 방식</h2><SearchForm draft={draft} setDraft={setDraft} /></div>
       <div className="row">
         <button className="btn pri" onClick={save} disabled={busy !== null}><Busy on={busy === 'save'}>설정 저장</Busy></button>
         <button className="btn" onClick={rebuild} disabled={busy !== null || !c.detail}><Busy on={busy === 'idx'}>검색 데이터 다시 만들기</Busy></button>
       </div>
-      <Note>문서를 검토하면 검색 데이터를 자동으로 갱신합니다. 검색 설정을 바꾼 후에는 현재 업무의 검색 데이터를 다시 만들 수 있습니다. 키 입력란을 비워 두면 저장된 키를 유지합니다.</Note>
+      <div className="card form"><h2>검색 방식</h2><SearchForm draft={draft} setDraft={setDraft} /></div>
+      {c.detail && <IndexStatus detail={c.detail} />}
+      <Note>문서를 검토하면 검색 데이터를 자동으로 갱신합니다. 검색 설정을 바꾼 후에는 현재 업무의 검색 데이터를 다시 만들 수 있습니다. 키 입력란을 비워 두면 같은 제공사·주소에 저장된 키만 유지합니다.</Note>
+      <section className="card" aria-label="프로그램 정보"><h2>프로그램 정보</h2><p>WorkPack · 버전 {APP_VERSION}</p><p>개발자 · {APP_DEVELOPER}</p></section>
     </>
   );
 }

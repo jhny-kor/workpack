@@ -8,7 +8,9 @@
 
 **처음 쓰는 사용자는 설치 EXE만 있으면 됩니다.** Node.js·Python·Kordoc·DB 서버·검색 모델을 각각 설치하지 않습니다. 설치파일을 만드는 담당자만 아래 개발 도구를 준비합니다.
 
-> 현재 소스 버전: **0.3.3**. HTML 입력·Kordoc 전체 입력 형식·바로가기 복구를 추가했습니다. 기존 `Windows-0.3.2` 릴리스 EXE는 변경하지 않았습니다. 0.3.3의 Windows 빌드·설치·폐쇄망·사내 AI 인수시험은 별도입니다. 회사 배포 승인 완료 상태로 보지는 마세요.
+> 현재 소스 버전: **0.3.4**. 구독(Codex·Claude Code)과 API(OpenAI·Anthropic·Google·로컬) 연결을 추가했습니다. 기존 `Windows-0.3.2` 릴리스 EXE는 변경하지 않았습니다. 새 Windows 빌드·설치·실제 계정 연결 시험은 별도입니다. 회사 배포 승인 완료 상태로 보지는 마세요.
+
+AI 연결 방식별 입력과 폐쇄망 제약은 [구독과 API 설정](docs/구독과API설정.md)을 참고하세요. 회색 예시는 입력 안내일 뿐 실제 키·모델 값이 아닙니다. 구독 연결은 별도 설치된 공식 CLI를 사용하며 앱은 비밀번호나 로그인 토큰을 복사하지 않습니다.
 
 ## 어디부터 읽으면 되나요?
 
@@ -32,7 +34,7 @@
 ### 1. 준비물은 이것만 확인하세요
 
 - 회사가 승인한 Windows x64 PC와 충분한 디스크 여유
-- 담당자가 제공한 **`WorkPack-0.3.3 Setup.exe`** (새 소스를 Windows에서 빌드한 설치본)
+- 담당자가 제공한 **`WorkPack-0.3.4 Setup.exe`** (새 소스를 Windows에서 빌드한 설치본)
 - AI 답변을 쓸 경우: **사내 기본 API 주소 / 본인 API 키 / 정확한 채팅 모델 ID**
 - 받은 업무를 가져올 경우: **`.workpack` 파일 / 그 파일의 암호**
 
@@ -41,7 +43,7 @@
 ### 2. 설치하고 실행하세요
 
 1. 회사의 승인된 절차로 설치 EXE를 폐쇄망 PC에 반입합니다.
-2. 담당자가 제공한 `WorkPack-0.3.3 Setup.exe`를 실행합니다.
+2. 담당자가 제공한 `WorkPack-0.3.4 Setup.exe`를 실행합니다.
 3. 설치가 끝나면 바탕화면 또는 시작 메뉴의 **WorkPack**을 실행합니다.
 
 설치·업데이트 시 바로가기를 생성하도록 구현되어 있습니다. 회사 정책이 바로가기나 파일 연결을 제한할 수 있습니다. `.workpack` 더블클릭이 안 되더라도 앱 안에서 **업무 이관 → 가져오기**를 사용할 수 있습니다.
@@ -154,7 +156,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\windows-build.ps1 -CrtDirecto
 ```text
 out/make/
 ├─ squirrel.windows/x64/
-│  └─ WorkPack-0.3.3 Setup.exe   ← Windows에서 새로 빌드할 설치 파일
+│  └─ WorkPack-0.3.4 Setup.exe   ← Windows에서 새로 빌드할 설치 파일
 ├─ zip/win32/x64/                ← 보조 무설치 배포물
 ├─ release-manifest.json         ← 이번 빌드의 산출물 목록
 └─ SHA256SUMS.txt                ← 파일 해시 목록

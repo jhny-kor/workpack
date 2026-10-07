@@ -1,105 +1,15 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import { CircleCheck, CircleX, Clock, Eye, EyeOff, LoaderCircle, TriangleAlert, ArrowRight } from 'lucide-react';
+import { CircleCheck, TriangleAlert, ArrowRight } from 'lucide-react';
 import type { AppSettings, WorkDetail } from '../shared/contracts';
 import { useCtx } from './ctx';
 import { Busy, Field, Note, useRun } from './ui';
 import { errMsg } from './util';
 import { OperationStatus, PendingPackages } from './features';
+import { AiConnectionForm } from './ai-connection-form';
+import { requiresExternalConsent } from '../shared/ai-providers';
 
 export type Draft = AppSettings & { apiKey: string };
-type TestState = 'idle' | 'run' | 'ok' | 'fail';
-
-export function AiForm({ draft, setDraft, hasKey }: { draft: Draft; setDraft: Dispatch<SetStateAction<Draft>>; hasKey?: boolean }) {
-  const c = useCtx();
-  const [show, setShow] = useState(false);
-  const [st, setSt] = useState<TestState>('idle');
-  const [msg, setMsg] = useState('');
-  const [models, setModels] = useState<string[]>([]);
-  const generation = useRef(0);
-  const running = useRef(false);
-  useEffect(() => () => { generation.current++; if (running.current) void c.api.cancelOperation('settings').catch(() => undefined); }, [c.api]);
-  useEffect(()=>{generation.current++;setSt('idle');setMsg('');setModels([]);},[draft.baseUrl,draft.model,draft.apiKey,draft.caPath]);
-  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => ({ ...d, [k]: v }));
-  const test = async () => {
-    const token = ++generation.current;
-    running.current = true;
-    setSt('run'); setMsg('');
-    try {
-      const { apiKey, ...rest } = draft;
-      const r = await c.api.testConnection({ ...rest, apiKey: apiKey || undefined });
-      if (generation.current !== token) return;
-      setSt(r.ok ? 'ok' : 'fail'); setMsg(r.message); setModels(r.models);
-    } catch (e) {
-      if (generation.current !== token) return;
-      setSt('fail'); setMsg(errMsg(e));
-    } finally { running.current = false; await c.reload(); }
-  };
-  const rows = ['사내 API 주소 접속', '개인 API 키 확인', '채팅 모델 응답 확인'];
-  const icon = (i: number) => {
-    if (st === 'ok') return <CircleCheck size={18} color="#17663F" aria-hidden="true" />;
-    if (st === 'run') return i === 0 ? <LoaderCircle size={18} color="#1D4F91" className="spin" aria-hidden="true" /> : <Clock size={18} color="#5F6B7A" aria-hidden="true" />;
-    if (st === 'fail') return <CircleX size={18} color="#B42318" aria-hidden="true" />;
-    return <Clock size={18} color="#5F6B7A" aria-hidden="true" />;
-  };
-  const label = (i: number) => (st === 'ok' ? '확인됨' : st === 'run' ? (i === 0 ? '확인 중' : '대기') : st === 'fail' ? '확인되지 않음' : '대기');
-  return (
-    <div className="ob-cols">
-      <div className="form">
-        <Field id="apiUrl" label="사내 API 주소" hint="OpenAI 호환 API 주소입니다. 모르면 사내 IT 지원 창구에 문의하세요.">
-          <input id="apiUrl" className="mono" disabled={st === 'run'} value={draft.baseUrl} onChange={(e) => set('baseUrl', e.target.value)} spellCheck={false} />
-        </Field>
-        <div className="fld">
-          <label htmlFor="apiKey">개인 API 키</label>
-          <div className="row" style={{ flexWrap: 'nowrap' }}>
-            <input id="apiKey" className="mono in" disabled={st === 'run'} type={show ? 'text' : 'password'} value={draft.apiKey} onChange={(e) => set('apiKey', e.target.value)} autoComplete="off" spellCheck={false}
-              style={{ borderColor: st === 'fail' ? '#B42318' : undefined }} />
-            <button type="button" className="btn" aria-label={show ? 'API 키 숨기기' : 'API 키 표시'} onClick={() => setShow((v) => !v)}>{show ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}{show ? '숨김' : '표시'}</button>
-          </div>
-          <small>{hasKey ? '저장된 키가 있습니다. 바꾸려면 새 키를 입력하세요. ' : ''}본인에게 발급된 키를 입력하세요. 키는 이 PC에만 암호화하여 저장합니다.</small>
-        </div>
-        <Field id="model" label="채팅 모델 ID" hint="모델 목록을 불러오지 못하는 서버에서도 ID를 직접 입력할 수 있습니다. 연결 테스트 후 목록이 있으면 선택지로 나타납니다.">
-          <input id="model" className="mono" disabled={st === 'run'} list="model-list" value={draft.model} onChange={(e) => set('model', e.target.value)} spellCheck={false} />
-          <datalist id="model-list">{models.map((m) => <option key={m} value={m} />)}</datalist>
-        </Field>
-        <Field id="ca" label="회사 인증서 경로 (선택)" hint="사내 서버가 회사 인증서를 쓰는 경우에만 입력합니다.">
-          <input id="ca" className="mono" disabled={st === 'run'} value={draft.caPath ?? ''} onChange={(e) => set('caPath', e.target.value)} spellCheck={false} />
-        </Field>
-        <Note tone="info"><b>개인 API 키는 업무 이관 파일에 포함되지 않습니다.</b> .workpack 파일로 업무를 넘겨도 키는 이 PC에만 남습니다. 넘겨받은 사람은 본인의 키를 직접 입력합니다.</Note>
-      </div>
-      <div className="stack" style={{ gap: 16 }}>
-        <section style={{ border: '1px solid #DCE1E7', borderRadius: 10, overflow: 'hidden', background: '#fff' }}>
-          <div className="row" style={{ padding: '12px 16px', justifyContent: 'space-between', background: '#F8F9FB', borderBottom: '1px solid #DCE1E7' }}>
-            <h2 style={{ fontSize: 15 }}>연결 테스트</h2>
-            <button type="button" className="btn sm" onClick={test} disabled={st === 'run' || !draft.baseUrl.trim()}><Busy on={st === 'run'}>{st === 'run' ? '테스트 중…' : st === 'fail' ? '다시 시도' : '연결 테스트'}</Busy></button>
-          </div>
-          <ul style={{ padding: '0 16px' }} aria-label="연결 테스트 단계">
-            {rows.map((t, i) => (
-              <li key={t} className="test-row">
-                <span style={{ marginTop: 1 }}>{icon(i)}</span>
-                <span style={{ flex: 1, fontWeight: 600, fontSize: 14 }}>{t}</span>
-                <span className="sub" style={{ fontSize: 13, fontWeight: 600 }}>{label(i)}</span>
-              </li>
-            ))}
-          </ul>
-          <div style={{ margin: '4px 16px 16px' }} aria-live="polite">
-            <OperationStatus workId="settings" active={st === 'run'} onCancel={() => { generation.current++; setSt('fail'); setMsg('연결 검사를 취소했습니다. 다시 시도할 수 있습니다.'); }} />
-            {st === 'idle' && <Note>주소와 키를 입력한 뒤 [연결 테스트]를 눌러 주세요.</Note>}
-            {st === 'run' && <Note tone="info">연결을 확인하는 중입니다. 결과가 나올 때까지 기다려 주세요.</Note>}
-            {st === 'ok' && <Note tone="ok">{msg || '연결을 확인했습니다.'}</Note>}
-            {st === 'fail' && <Note tone="fail"><b>연결을 확인하지 못했습니다.</b> {msg} 주소·네트워크·회사 인증서·키·모델 지원 여부를 각각 확인하세요.</Note>}
-          </div>
-        </section>
-        <section style={{ padding: 16, borderRadius: 10, background: '#F5F6F8' }}>
-          <h2 style={{ fontSize: 14 }}>연결하지 않아도 쓸 수 있는 기능</h2>
-          <ul className="stack" style={{ gap: 6, marginTop: 10, fontSize: 13.5 }}>
-            {['문서 열기', '키워드 검색', '승인된 매뉴얼 보기'].map((t) => <li key={t} className="row" style={{ gap: 8 }}><CircleCheck size={15} color="#17663F" aria-hidden="true" />{t}</li>)}
-          </ul>
-          <p className="sub" style={{ marginTop: 10, fontSize: 13, lineHeight: 1.55 }}>AI 답변과 매뉴얼 초안 만들기는 연결한 뒤에 쓸 수 있습니다.</p>
-        </section>
-      </div>
-    </div>
-  );
-}
+export const AiForm = AiConnectionForm;
 
 export function SearchForm({ draft, setDraft }: { draft: Draft; setDraft: Dispatch<SetStateAction<Draft>> }) {
   const c = useCtx();
@@ -116,6 +26,8 @@ export function SearchForm({ draft, setDraft }: { draft: Draft; setDraft: Dispat
   };
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => ({ ...d, [k]: v }));
   const localCheck = c.checks.find((k) => /로컬|검색 모델/.test(k.name));
+  const external = requiresExternalConsent(draft);
+  useEffect(()=>{if(external&&draft.embeddingProvider!=='local')setDraft(old=>({...old,embeddingProvider:'local',embeddingModel:'Xenova/multilingual-e5-small'}));},[external,draft.embeddingProvider,setDraft]);
   useEffect(()=>{if(draft.embeddingProvider==='local'&&draft.embeddingModel!=='Xenova/multilingual-e5-small')setDraft(d=>({...d,embeddingModel:'Xenova/multilingual-e5-small'}));},[draft.embeddingProvider,draft.embeddingModel,setDraft]);
   return (
     <div className="form" style={{ maxWidth: 640 }}>
@@ -125,10 +37,10 @@ export function SearchForm({ draft, setDraft }: { draft: Draft; setDraft: Dispat
           <input type="radio" name="emb" checked={draft.embeddingProvider === 'local'} onChange={() => set('embeddingProvider', 'local')} />
           <span><b>이 PC의 로컬 검색 모델</b><br /><small className="sub">인터넷 없이 사용합니다.</small></span>
         </label>
-        <label className="row" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
+        {!external && <label className="row" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
           <input type="radio" name="emb" checked={draft.embeddingProvider === 'internal'} onChange={() => set('embeddingProvider', 'internal')} />
           <span><b>사내 검색 모델</b><br /><small className="sub">사내 API의 검색(임베딩) 모델을 사용합니다.</small></span>
-        </label>
+        </label>}
       </fieldset>
       {draft.embeddingProvider === 'local' && localCheck && !localCheck.ready && (
         <Note tone="warn">로컬 검색 모델이 준비되지 않았습니다. {localCheck.detail} 준비되기 전에는 키워드 검색 위주로 동작할 수 있습니다.</Note>
@@ -137,7 +49,7 @@ export function SearchForm({ draft, setDraft }: { draft: Draft; setDraft: Dispat
       {draft.embeddingProvider === 'internal' && (
         <Field id="eb" label="검색 API 주소 (비우면 사내 API 주소 사용)"><input id="eb" className="mono" value={draft.embeddingBaseUrl ?? ''} onChange={(e) => set('embeddingBaseUrl', e.target.value)} spellCheck={false} /></Field>
       )}
-      <Note>사내 임베딩을 지원하지 않는 경우 동봉 로컬 모델로 전환합니다. 채팅 연결 검사와 별도로 검색 모델 응답을 확인합니다.</Note>
+      <Note>{external?'구독·외부 API와 별개로 동봉 로컬 모델을 사용합니다.':'사내 임베딩을 지원하지 않는 경우 동봉 로컬 모델로 전환합니다.'} 채팅 연결 검사와 별도로 검색 모델 응답을 확인합니다.</Note>
       <div><button className="btn" type="button" disabled={busy !== null} onClick={check}><Busy on={busy === 'embedding'}>검색 모델 검사</Busy></button></div>
       <OperationStatus workId="settings" active={busy === 'embedding'} onCancel={invalidate} />
       {error && <Note tone="fail">{error}</Note>}
@@ -148,7 +60,7 @@ export function SearchForm({ draft, setDraft }: { draft: Draft; setDraft: Dispat
 
 const STEPS = [
   { t: '구성요소 확인', d: '문서 변환, 글자 인식, 검색 데이터 저장소, 로컬 검색 모델' },
-  { t: '사내 AI 연결', d: 'API 주소, 개인 API 키, 채팅 모델' },
+  { t: 'AI 연결 설정', d: '구독 로그인 또는 제공사별 API 키 연결' },
   { t: '검색 방식 선택', d: '사내 검색 모델 또는 이 PC의 로컬 검색 모델' },
   { t: '업무 시작', d: '새 업무 만들기 또는 .workpack 가져오기' },
 ];
@@ -158,6 +70,7 @@ export function Onboarding({ onDone, initialStep=1 }: { onDone: (d: WorkDetail |
   const s = c.settings;
   const [step, setStep] = useState(initialStep);
   const [draft, setDraft] = useState<Draft>(() => ({
+    connectionMode:s?.connectionMode??'api',apiProvider:s?.apiProvider??'local',subscriptionProvider:s?.subscriptionProvider??'codex',allowExternalAi:s?.allowExternalAi??false,
     baseUrl: s?.baseUrl ?? '', model: s?.model ?? '', embeddingProvider: s?.embeddingProvider ?? 'local', embeddingModel: s?.embeddingModel ?? '',
     embeddingBaseUrl: s?.embeddingBaseUrl ?? '', caPath: s?.caPath ?? '', setupComplete: s?.setupComplete ?? false, apiKey: '',
   }));
@@ -182,7 +95,7 @@ export function Onboarding({ onDone, initialStep=1 }: { onDone: (d: WorkDetail |
       void queueSave({ ...nonsecret, setupStep: step as 1|2|3|4 }).then(() => setDraftError(''), e => setDraftError(`설정 임시 저장 실패: ${errMsg(e)}`));
     }, 350);
     return () => clearTimeout(saveTimer.current);
-  }, [draft.baseUrl, draft.model, draft.embeddingProvider, draft.embeddingModel, draft.embeddingBaseUrl, draft.caPath, draft.setupComplete, step]);
+  }, [draft.baseUrl, draft.model, draft.embeddingProvider, draft.embeddingModel, draft.embeddingBaseUrl, draft.caPath, draft.setupComplete, draft.connectionMode, draft.apiProvider, draft.subscriptionProvider, draft.allowExternalAi, step]);
   const notReady = c.checks.filter((k) => !k.ready);
 
   const persist = async (next: number, complete = draft.setupComplete, includeKey = true): Promise<boolean> => {
@@ -244,7 +157,7 @@ export function Onboarding({ onDone, initialStep=1 }: { onDone: (d: WorkDetail |
             <h1 style={{ marginTop: 8 }}>{step === 1 ? '구성요소 확인' : STEPS[step - 1].t}</h1>
             <p className="lead">
               {step === 1 && '앱이 쓰는 구성요소가 이 PC에 준비되어 있는지 확인한 결과입니다.'}
-              {step === 2 && '질문에 대한 답변을 만들 때 사내 AI를 사용합니다. 연결하지 않아도 문서 열기, 키워드 검색, 승인된 매뉴얼 보기는 그대로 쓸 수 있습니다.'}
+              {step === 2 && '구독 로그인 또는 API로 AI에 연결합니다. 연결하지 않아도 문서 열기, 키워드 검색, 승인된 매뉴얼 보기는 그대로 쓸 수 있습니다.'}
               {step === 3 && '문서 검색에 쓸 모델을 고릅니다.'}
               {step === 4 && '새 업무를 만들거나, 받은 .workpack 파일을 가져옵니다.'}
             </p>
@@ -296,7 +209,7 @@ export function Onboarding({ onDone, initialStep=1 }: { onDone: (d: WorkDetail |
           <button className="btn" onClick={() => navigate(Math.max(1, step - 1), false)} disabled={step === 1 || busy !== null}>이전</button>
           <div className="row">
             {step === 2 && <button className="btn ghost" disabled={busy !== null} onClick={skipAi}>AI 없이 계속하기</button>}
-            {step === 1 && <button className="btn pri" disabled={busy !== null} onClick={() => navigate(2, false)}>다음: 사내 AI 연결<ArrowRight size={16} aria-hidden="true" /></button>}
+            {step === 1 && <button className="btn pri" disabled={busy !== null} onClick={() => navigate(2, false)}>다음: AI 연결 설정<ArrowRight size={16} aria-hidden="true" /></button>}
             {step === 2 && <button className="btn pri" disabled={busy !== null} onClick={() => navigate(3)}>다음: 검색 방식 선택<ArrowRight size={16} aria-hidden="true" /></button>}
             {step === 3 && <button className="btn pri" onClick={() => navigate(4)} disabled={busy !== null}><Busy on={busy === 'save'}>다음: 업무 시작</Busy></button>}
           </div>

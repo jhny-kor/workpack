@@ -110,6 +110,7 @@ export async function generateLicenseInventory(projectRoot: string, output: stri
     ['node_modules/electron/dist/LICENSE', 'licenses/electron/LICENSE'],
     ['node_modules/electron/dist/LICENSES.chromium.html', 'licenses/electron/LICENSES.chromium.html'],
     ['docs/오프라인_사용설명서.md', '오프라인_사용설명서.md'],
+    ['docs/구독과API설정.md', '구독과API설정.md'],
   ]) await copy(root, source, destination);
   const inventory: LicenseInventory = { formatVersion: 1, generatedAt: new Date().toISOString(), scope: '현재 플랫폼 npm 설치 트리의 실행 의존성 및 발견된 고지 파일입니다. extraneous 항목은 표시하며, 이 목록은 법적 라이선스 검토나 재배포 허가를 대신하지 않습니다.', packages: packages.sort((a, b) => a.installedPath.localeCompare(b.installedPath)), files: files.sort((a, b) => a.path.localeCompare(b.path)), warnings };
   await writeFile(await safeDestination(output, 'license-inventory.json'), JSON.stringify(inventory, null, 2) + '\n');

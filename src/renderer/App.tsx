@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } 
 import { CircleCheck, Folder, House, KeyRound, MessageSquare, Package, Search, SlidersHorizontal, BookOpen, TriangleAlert } from 'lucide-react';
 import type { Bootstrap, WorkDetail } from '../shared/contracts';
 import { APP_DEVELOPER } from '../shared/app-info';
+import { aiConfigured, apiProvider, API_PROVIDERS, subscriptionMode } from '../shared/ai-providers';
 import { CtxR, type Ctx, type View } from './ctx';
 import { errMsg, resolveApi } from './util';
 import { Note } from './ui';
@@ -139,7 +140,8 @@ export default function App() {
   const s = boot?.settings;
   const processing = detail.documents.filter((d) => d.status === 'pending' || d.status === 'processing').length;
   const pending = detail.confirmations.filter((c) => c.status === 'pending').length;
-  const configured = !!(s && s.baseUrl && s.model && s.hasApiKey);
+  const configured = !!(s && aiConfigured(s));
+  const aiLabel = s && subscriptionMode(s) ? s.subscriptionProvider === 'claude-code' ? 'Claude Code' : 'Codex' : s && apiProvider(s) !== 'local' ? API_PROVIDERS[apiProvider(s)].label : '사내 AI';
   const connectionState = s?.connectionCheck?.state ?? 'unverified';
   const connected = configured && connectionState === 'verified';
   const screens: Record<View, ReactElement> = {
@@ -177,8 +179,8 @@ export default function App() {
               <div className="ai-state">
                 {connected ? <CircleCheck size={18} color="#17663F" aria-hidden="true" /> : <TriangleAlert size={18} color="#8A4B00" aria-hidden="true" />}
                 <div>
-                  <b title="현재 저장된 접속 정보로 이번 앱 실행 중 수행한 마지막 테스트 결과입니다. 실시간 접속 상태를 보장하지 않습니다.">{!configured ? '사내 AI 미설정' : connected ? '사내 AI · 연결 확인됨' : connectionState === 'failed' ? '사내 AI · 연결 확인 실패' : '사내 AI 설정됨 · 연결 미확인'}</b>
-                  <small>답변 {s?.model || '모델 미지정'} · 검색 {s?.embeddingProvider === 'internal' ? '사내 모델' : '로컬 모델'}</small>
+                  <b title="현재 저장된 접속 정보로 이번 앱 실행 중 수행한 마지막 테스트 결과입니다. 실시간 접속 상태를 보장하지 않습니다.">{!configured ? `${aiLabel} 미설정` : connected ? `${aiLabel} · 연결 확인됨` : connectionState === 'failed' ? `${aiLabel} · 연결 확인 실패` : `${aiLabel} 설정됨 · 연결 미확인`}</b>
+                  <small>답변 {s && subscriptionMode(s) ? '구독 기본 모델' : s?.model || '모델 미지정'} · 검색 {s?.embeddingProvider === 'internal' ? '사내 모델' : '로컬 모델'}</small>
                 </div>
               </div>
               <button className="nav-item" aria-current={view === 'settings' ? 'page' : undefined} onClick={() => setView('settings')}>

@@ -3,6 +3,7 @@ import { ArrowDown, ArrowRight, ArrowUp, Copy, ExternalLink, Flag, Link2, Messag
 import type { Answer, Confirmation, Document, QuestionRecord, WorkDetail } from '../shared/contracts';
 import { useCtx } from './ctx';
 import {DOCUMENT_FORMAT_LABEL} from '../shared/document-formats';
+import { aiConfigured } from '../shared/ai-providers';
 import { Badge, Busy, DocBadge, Field, MdText, Modal, Note, useRun } from './ui';
 import { CONFIRMATION_LABEL, SCENARIO_LABEL, docExt, fmtDate, fmtDateTime, similarConfirmations, summarize } from './util';
 import { IndexStatus, OperationStatus, SourceLink, WorkEditor } from './features';
@@ -266,7 +267,7 @@ export function SearchScreen() {
             </div>
           </div>
           <div className="sub" style={{ fontSize: 13 }}>찾는 범위 · {d.work.title}의 문서 {d.documents.length}건, 검토 완료 확인 답변 {d.confirmations.filter((x) => x.status === 'reviewed').length}건, 승인된 매뉴얼 {d.scenarios.filter((x) => x.status === 'approved').length}건</div>
-          {c.settings && !c.settings.hasApiKey && mode === 'ask' && <Note tone="warn">사내 AI가 설정되지 않았습니다. 질문은 키워드 결과로 대체될 수 있습니다. 설정에서 연결하세요.</Note>}
+          {c.settings && !aiConfigured(c.settings) && mode === 'ask' && <Note tone="warn">AI가 설정되지 않았습니다. 질문은 키워드 결과로 대체될 수 있습니다. 설정에서 연결하세요.</Note>}
           <IndexStatus detail={d} />
           <details className="card" style={{ marginTop: 12 }}>
             <summary>이전 질문 {history.length.toLocaleString()}건</summary>

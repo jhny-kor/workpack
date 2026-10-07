@@ -6,6 +6,7 @@ import type { AppSettings, PublicSettings, Work, WorkDetail, Chunk, Credential, 
 import { seal, unseal, redact } from './vault';
 import { migrateDatabase } from './migrations';
 import { decodeVector, encodeVector, type StoredVector } from './vectors';
+import {apiProvider,apiBaseUrl,subscriptionMode} from '../../shared/ai-providers';
 export interface KeyProtection {encrypt(text:string):Uint8Array;decrypt(bytes:Uint8Array):string;}
 export const DEFAULT_SETTINGS:AppSettings={baseUrl:'',model:'',embeddingProvider:'local',embeddingModel:'Xenova/multilingual-e5-small',setupComplete:false};
 export class Store {
@@ -46,15 +47,26 @@ export class Store {
     if(invalidate)for(const s of detail.scenarios)if(s.status==='approved'&&s.sourceRevision<detail.work.revision){s.status='needs-review';delete s.outputCheck;}
     this.db.prepare('INSERT INTO works VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload').run(detail.work.id,JSON.stringify(detail));
   }
-  getSettings():PublicSettings {const row=this.db.prepare('SELECT payload,api_key FROM settings WHERE id=1').get() as {payload:string;api_key:Uint8Array|null}|undefined;return {...DEFAULT_SETTINGS,...(row?JSON.parse(row.payload):{}),hasApiKey:!!row?.api_key};}
+  private keyScope(settings:AppSettings){let address=apiBaseUrl(settings).replace(/\/+$/u,'');try{address=new URL(address).href.replace(/\/+$/u,'');}catch{/* 설정 중 빈 주소도 저장할 수 있습니다. */}return JSON.stringify([apiProvider(settings),address]);}
+  private apiKeys():Record<string,string>{
+    const row=this.db.prepare('SELECT payload,api_key FROM settings WHERE id=1').get() as {payload:string;api_key:Uint8Array|null}|undefined;
+    if(!row?.api_key)return {};
+    const plain=unseal(row.api_key,this.key).toString(),prefix='workpack-api-keys/v1:';
+    if(!plain.startsWith(prefix))return {[this.keyScope({...DEFAULT_SETTINGS,...JSON.parse(row.payload)})]:plain};
+    const keys:unknown=JSON.parse(plain.slice(prefix.length));
+    if(!keys||typeof keys!=='object'||Array.isArray(keys)||Object.values(keys).some(value=>typeof value!=='string'))throw new Error('저장된 API 키 형식을 확인하지 못했습니다.');
+    return keys as Record<string,string>;
+  }
+  getSettings():PublicSettings {const row=this.db.prepare('SELECT payload FROM settings WHERE id=1').get() as {payload:string}|undefined;const settings={...DEFAULT_SETTINGS,...(row?JSON.parse(row.payload):{})};return {...settings,hasApiKey:!subscriptionMode(settings)&&!!this.apiKeys()[this.keyScope(settings)]};}
   saveSettings(input:AppSettings & {apiKey?:string}):PublicSettings {
-    const {apiKey,...settings}=input;const prior=this.db.prepare('SELECT api_key FROM settings WHERE id=1').get() as {api_key:Uint8Array|null}|undefined;
-    const encoded=apiKey===undefined?prior?.api_key??null:apiKey?seal(Buffer.from(apiKey),this.key):null;
+    const {apiKey,...settings}=input,keys=this.apiKeys();
+    if(apiKey!==undefined&&!subscriptionMode(settings)){const scope=this.keyScope(settings);if(apiKey)keys[scope]=apiKey;else delete keys[scope];}
+    const encoded=Object.keys(keys).length?seal(Buffer.from('workpack-api-keys/v1:'+JSON.stringify(keys)),this.key):null;
     this.db.prepare('INSERT INTO settings VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,api_key=excluded.api_key').run(JSON.stringify(settings),encoded);
     if(apiKey)for(const work of this.listWorks())this.redactQuestions(work.id);
     return this.getSettings();
   }
-  apiKey():string {const r=this.db.prepare('SELECT api_key FROM settings WHERE id=1').get() as {api_key:Uint8Array|null}|undefined;return r?.api_key?unseal(r.api_key,this.key).toString():'';}
+  apiKey(settings:AppSettings=this.getSettings()):string {return subscriptionMode(settings)?'':this.apiKeys()[this.keyScope(settings)]??'';}
   putAsset(workId:string,id:string,name:string,bytes:Uint8Array){this.db.prepare('INSERT INTO assets VALUES(?,?,?,?) ON CONFLICT(work_id,id) DO UPDATE SET cipher=excluded.cipher,name=excluded.name').run(id,workId,name,seal(bytes,this.key));}
   deleteAsset(workId:string,id:string){this.db.prepare('DELETE FROM assets WHERE work_id=? AND id=?').run(workId,id);}
   setIndexStatus(workId:string,status:WorkDetail['indexStatus']){const detail=this.getWork(workId);detail.indexStatus=status;this.db.prepare('UPDATE works SET payload=? WHERE id=?').run(JSON.stringify(detail),workId);}
@@ -63,9 +75,9 @@ export class Store {
   putSecret(workId:string,id:string,secret:string){this.db.prepare('INSERT INTO secrets VALUES(?,?,?) ON CONFLICT(work_id,id) DO UPDATE SET cipher=excluded.cipher').run(id,workId,seal(Buffer.from(secret),this.key));}
   reveal(workId:string,id:string):string{const r=this.db.prepare('SELECT cipher FROM secrets WHERE work_id=? AND id=?').get(workId,id) as {cipher:Uint8Array}|undefined;if(!r)throw new Error('인증정보를 찾을 수 없습니다.');return unseal(r.cipher,this.key).toString();}
   secrets(workId:string):string[]{return (this.db.prepare('SELECT cipher FROM secrets WHERE work_id=?').all(workId) as {cipher:Uint8Array}[]).map(r=>unseal(r.cipher,this.key).toString());}
-  sanitize(workId:string,text:string){return redact(text,[this.apiKey(),...this.secrets(workId)]);}
+  sanitize(workId:string,text:string){return redact(text,[...Object.values(this.apiKeys()),...this.secrets(workId)]);}
   sanitizeQuestion(workId:string,record:QuestionRecord):QuestionRecord {
-    const secrets=[this.apiKey(),...this.secrets(workId)],clean=(value:string)=>redact(value,secrets);
+    const secrets=[...Object.values(this.apiKeys()),...this.secrets(workId)],clean=(value:string)=>redact(value,secrets);
     return {id:record.id,question:clean(record.question),createdAt:record.createdAt,answer:{text:clean(record.answer.text),mode:record.answer.mode,gaps:record.answer.gaps.map(clean),citations:record.answer.citations.map(c=>({...c,name:clean(c.name),text:clean(c.text),location:clean(c.location)}))}};
   }
   putQuestion(workId:string,record:QuestionRecord){this.getWork(workId);const safe=this.sanitizeQuestion(workId,record);this.db.prepare('INSERT INTO question_history VALUES(?,?,?)').run(safe.id,workId,seal(Buffer.from(JSON.stringify(safe)),this.key));}

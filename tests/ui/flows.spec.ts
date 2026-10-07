@@ -1,5 +1,7 @@
 import {test,expect,type Page} from '@playwright/test';
 import type { Bootstrap, PackageOpenRequest, WorkPackApi } from '../../src/shared/contracts';
+import { readFileSync } from 'node:fs';
+const APP_VERSION = JSON.parse(readFileSync(new URL('../../package.json',import.meta.url),'utf8')).version as string;
 
 /** 실제 파일·API 없이 preload 계약과 재시작을 재현하는 테스트 전용 브리지입니다. */
 async function fixtureBridge(page: Page, options: { setup?: boolean; pending?: boolean; passwordDoc?: boolean; lateReply?: boolean } = {}) {
@@ -49,7 +51,7 @@ test('개발자 정보가 작은 창의 앱 상단과 설정 및 첫 설정에 �
   await page.getByRole('button', { name: '설정', exact: true }).click();
   const info = page.getByRole('region', { name: '프로그램 정보' });
   await expect(info).toContainText('SSIS 김대리');
-  await expect(info).toContainText('버전 0.3.3');
+  await expect(info).toContainText(`버전 ${APP_VERSION}`);
   await page.screenshot({path:'/tmp/workpack-developer-credit.png'});
   await page.getByRole('button', { name: '첫 실행 화면 보기', exact: true }).click();
   await expect(page.getByRole('heading', { name: '구성요소 확인', exact: true })).toBeVisible();
@@ -230,9 +232,11 @@ test('AI 초안·연결·검색 모델 검사를 취소하고 다시 실행할 �
   await expect(generation.getByRole('button', { name: '초안 생성', exact: true })).toBeEnabled();
   await expect(page.getByRole('list', { name: '매뉴얼 목록' }).getByText('취소할 초안')).toHaveCount(0);
   await page.getByRole('button', { name: '설정', exact: true }).click();
+  await page.getByLabel('사내 API 주소',{exact:true}).fill('https://synthetic.local/v1');
+  await page.getByLabel('채팅 모델 ID',{exact:true}).fill('synthetic-model');
   await page.getByRole('button', { name: '연결 테스트', exact: true }).click();
   await page.getByRole('button', { name: '작업 취소', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('연결 검사를 취소했습니다.');
+  await expect(page.getByRole('alert')).toContainText('연결 작업을 취소했습니다.');
   await page.getByRole('button', { name: '검색 모델 검사', exact: true }).click();
   await page.getByRole('button', { name: '작업 취소', exact: true }).click();
   await expect(page.getByRole('button', { name: '검색 모델 검사', exact: true })).toBeEnabled();
@@ -242,17 +246,17 @@ test('AI 초안·연결·검색 모델 검사를 취소하고 다시 실행할 �
 
 test('첫 설정 재시작은 단계·비밀 아닌 입력만 복원하고 API 키는 자동 저장하지 않는다', async ({ page }) => {
   await fixtureBridge(page, { setup: true });
-  await expect(page.getByRole('heading', { name: '사내 AI 연결', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'AI 연결 설정', exact: true })).toBeVisible();
   await page.getByLabel('사내 API 주소', { exact: true }).fill('https://intranet.example/v1');
   await page.getByLabel('채팅 모델 ID', { exact: true }).fill('사내-시험-모델');
-  await page.getByLabel('개인 API 키', { exact: true }).fill('never-autosave-synthetic-key');
+  await page.getByLabel('개인 API 키 (선택)', { exact: true }).fill('never-autosave-synthetic-key');
   await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('fixture-settings') ?? '{}').model)).toBe('사내-시험-모델');
   expect(await page.evaluate(() => (window as unknown as { fixtureState: { keySaves: number } }).fixtureState.keySaves)).toBe(0);
   expect(await page.evaluate(() => sessionStorage.getItem('fixture-settings'))).not.toContain('never-autosave-synthetic-key');
   await page.reload();
-  await expect(page.getByRole('heading', { name: '사내 AI 연결', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'AI 연결 설정', exact: true })).toBeVisible();
   await expect(page.getByLabel('사내 API 주소', { exact: true })).toHaveValue('https://intranet.example/v1');
-  await expect(page.getByLabel('개인 API 키', { exact: true })).toHaveValue('');
+  await expect(page.getByLabel('개인 API 키 (선택)', { exact: true })).toHaveValue('');
   await page.getByRole('button', { name: '다음: 검색 방식 선택', exact: true }).click();
   await expect(page.getByRole('heading', { name: '검색 방식 선택', exact: true })).toBeVisible();
   await page.reload();

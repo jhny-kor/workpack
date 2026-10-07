@@ -11,7 +11,7 @@ function put(folder: string, name: string, value: string | Buffer) { const file 
 function licenses() {
   const project = root(), output = join(project, 'output'), dependency = join(project, 'node_modules/example');
   put(project, 'node_modules/example/package.json', JSON.stringify({ name: 'example', version: '1.0.0', license: 'MIT' }));put(dependency, 'LICENSE', '합성 라이선스 원문');put(dependency, 'THIRD_PARTY/other.LICENSE', '합성 제삼자 고지');
-  for (const path of ['LICENSE', 'NOTICE', 'resources/models/Xenova/multilingual-e5-small/LICENSE', 'resources/models/kordoc/ppocr/LICENSE', 'public/fonts/LICENSE.txt', 'docs/오프라인_사용설명서.md', 'node_modules/electron/dist/LICENSE', 'node_modules/electron/dist/LICENSES.chromium.html']) put(project, path, '합성 고지 자료 ' + path);
+  for (const path of ['LICENSE', 'NOTICE', 'resources/models/Xenova/multilingual-e5-small/LICENSE', 'resources/models/kordoc/ppocr/LICENSE', 'public/fonts/LICENSE.txt', 'docs/오프라인_사용설명서.md', 'docs/구독과API설정.md', 'node_modules/electron/dist/LICENSE', 'node_modules/electron/dist/LICENSES.chromium.html']) put(project, path, '합성 고지 자료 ' + path);
   const tree: InstalledPackage = { dependencies: { example: { name: 'example', version: '1.0.0', path: dependency } } };return { project, output, dependency, tree };
 }
 afterEach(() => { for (const value of roots.splice(0)) rmSync(value, { recursive: true, force: true }); });
@@ -35,7 +35,8 @@ describe('폐쇄망 배포 고지 및 릴리스 파일 무결성', () => {
     manifest.artifacts[0].path = '../outside.exe';put(folder, 'release-manifest.json', JSON.stringify(manifest));await expect(verifyReleaseManifest(folder)).rejects.toThrow('경로');
   });
   it('실제 설치 경로의 라이선스·제삼자 고지 및 모델·글꼴·한국어 설명서를 모은다', async () => {
-    const f = licenses(), result = await generateLicenseInventory(f.project, f.output, f.tree);expect(result.packages).toHaveLength(1);expect(result.packages[0]).toMatchObject({ name: 'example', version: '1.0.0', declaredLicense: 'MIT', extraneous: false });expect(result.packages[0].notices).toHaveLength(2);expect(result.files).toHaveLength(10);expect(result.warnings).toEqual([]);await verifyLicenseInventory(f.output);
+    const f = licenses(), result = await generateLicenseInventory(f.project, f.output, f.tree);expect(result.packages).toHaveLength(1);expect(result.packages[0]).toMatchObject({ name: 'example', version: '1.0.0', declaredLicense: 'MIT', extraneous: false });expect(result.packages[0].notices).toHaveLength(2);expect(result.files).toHaveLength(11);expect(result.warnings).toEqual([]);await verifyLicenseInventory(f.output);
+    expect(result.files.some(file=>file.path==='구독과API설정.md')).toBe(true);
     for (const name of ['LICENSE', 'NOTICE']) {
       expect(result.files.some(file => file.path === `licenses/workpack/${name}`)).toBe(true);
       expect(readFileSync(join(f.output, 'licenses/workpack', name))).toEqual(readFileSync(join(f.project, name)));

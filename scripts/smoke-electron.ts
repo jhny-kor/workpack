@@ -25,18 +25,18 @@ try {
   const setupChecks=await page.evaluate(async()=>(await window.workpack!.bootstrap()).checks);
   expect(setupChecks.length).toBeGreaterThanOrEqual(4);
   expect(setupChecks.filter(check=>!check.ready)).toEqual([]);
-  await page.getByRole('button',{name:'다음: 사내 AI 연결'}).click();
+  await page.getByRole('button',{name:'다음: AI 연결 설정'}).click();
   await page.getByLabel('사내 API 주소',{exact:true}).fill('https://intranet.example/v1');
   await page.getByLabel('채팅 모델 ID',{exact:true}).fill('qwen3.8-27b');
-  await page.getByLabel('개인 API 키',{exact:true}).fill('synthetic-never-autosaved-key');
+  await page.getByLabel('개인 API 키 (선택)',{exact:true}).fill('synthetic-never-autosaved-key');
   await expect.poll(()=>page.evaluate(async()=>{const s=(await window.workpack!.bootstrap()).settings;return {step:s.setupStep,baseUrl:s.baseUrl,model:s.model,hasKey:s.hasApiKey};})).toEqual({step:2,baseUrl:'https://intranet.example/v1',model:'qwen3.8-27b',hasKey:false});
   // 실제 프로세스를 닫았다 다시 열어 설정 단계와 비밀 아닌 입력의 복구를 확인합니다.
   await desktop.close();desktop=undefined;
   desktop=await _electron.launch({args:['.'],env,timeout:30000});page=await desktop.firstWindow();page.on('pageerror',error=>errors.push(error.message));
-  await expect(page.getByRole('heading',{name:'사내 AI 연결',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'AI 연결 설정',exact:true})).toBeVisible();
   await expect(page.getByLabel('사내 API 주소',{exact:true})).toHaveValue('https://intranet.example/v1');
   await expect(page.getByLabel('채팅 모델 ID',{exact:true})).toHaveValue('qwen3.8-27b');
-  await expect(page.getByLabel('개인 API 키',{exact:true})).toHaveValue('');
+  await expect(page.getByLabel('개인 API 키 (선택)',{exact:true})).toHaveValue('');
   const setupResume={step:2,nonsecretDraftRestored:true,unsavedApiKeyExcluded:!(await page.evaluate(async()=>(await window.workpack!.bootstrap()).settings.hasApiKey))};
   await page.getByRole('button',{name:'AI 없이 계속하기'}).click();
   await expect(page.getByLabel('검색 모델 ID')).toHaveValue('Xenova/multilingual-e5-small');
@@ -44,6 +44,9 @@ try {
   await page.getByRole('button',{name:'예시 업무 불러오기'}).click();
   await expect(page.getByRole('heading',{name:'월말 정산 업무 · 예시',exact:true})).toBeVisible();
   const workId=await page.evaluate(async()=>(await window.workpack!.bootstrap()).works[0].id);
+  // 이후 단계는 AI 미설정 키워드 시험입니다. 키 없는 로컬 서버 연결도 가능하므로
+  // 합성 주소를 실제로 요청하지 않도록 첫 설정 완료 후 AI 입력만 명시적으로 비웁니다.
+  await page.evaluate(async()=>{const settings=(await window.workpack!.bootstrap()).settings;await window.workpack!.saveSettings({...settings,baseUrl:'',model:''});});
   // 수동 rebuildIndex 우회 없이 정상 문서 검토가 실제 동봉 모델의 색인을 만드는지 확인합니다.
   const indexed=await page.evaluate(async(id)=>{const before=await window.workpack!.getWork(id);const detail=await window.workpack!.reviewDocument(before.work.id,before.documents[0].id,[]);return {dimensions:detail.embedding?.dimensions,documents:detail.documents.length,state:detail.indexStatus?.state};},workId);
   expect(indexed.dimensions).toBe(384);
@@ -111,7 +114,7 @@ try {
   // Windows 탐색기 연결 등록 자체를 시험하는 것은 아닙니다.
   await desktop.evaluate(({app},file)=>{app.emit('second-instance',{},[process.execPath,file],process.cwd());},packageFile);
   const pending=await receiver.evaluate(async()=>(await window.workpack!.bootstrap()).pendingPackages??[]);expect(pending).toHaveLength(1);expect(pending[0].name).toBe(path.basename(packageFile));
-  await receiver.getByRole('button',{name:'다음: 사내 AI 연결'}).click();await receiver.getByRole('button',{name:'AI 없이 계속하기'}).click();await receiver.getByRole('button',{name:'다음: 업무 시작'}).click();
+  await receiver.getByRole('button',{name:'다음: AI 연결 설정'}).click();await receiver.getByRole('button',{name:'AI 없이 계속하기'}).click();await receiver.getByRole('button',{name:'다음: 업무 시작'}).click();
   await expect(receiver.getByLabel('가져올 업무 파일',{exact:true})).toHaveValue(pending[0].id);
   await receiver.getByLabel('파일 암호',{exact:true}).fill('synthetic-wrong-password');await receiver.getByRole('button',{name:'가져오기',exact:true}).click();await expect(receiver.getByRole('alert')).toHaveText('암호가 잘못되었거나 업무 파일이 변조되었습니다.');
   expect(await receiver.evaluate(async()=>(await window.workpack!.bootstrap()).pendingPackages?.map(item=>item.id))).toEqual([pending[0].id]);expect(await receiver.evaluate(async()=>(await window.workpack!.bootstrap()).works.length)).toBe(0);

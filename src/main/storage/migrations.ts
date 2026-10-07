@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { decodeVector, encodeVector, type StoredVector } from './vectors';
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 const BASE_SCHEMA = `
   CREATE TABLE IF NOT EXISTS works(id TEXT PRIMARY KEY,payload TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS chunks(id TEXT PRIMARY KEY,work_id TEXT NOT NULL REFERENCES works(id),document_id TEXT NOT NULL,text TEXT NOT NULL,location TEXT NOT NULL,vector TEXT);
@@ -70,6 +70,8 @@ export function migrateDatabase(db: DatabaseSync, root: string): { version: numb
         PRAGMA user_version=3;`);
     }
     if (version < 4) db.exec(`CREATE TABLE question_history(id TEXT NOT NULL,work_id TEXT NOT NULL REFERENCES works(id),cipher BLOB NOT NULL,PRIMARY KEY(work_id,id)); CREATE INDEX question_history_work ON question_history(work_id); PRAGMA user_version=4;`);
+    // 제공사별 암호화 키 목록을 이전 앱이 단일 API 키로 해석하지 못하도록 버전을 올립니다.
+    if (version < 5) db.exec('PRAGMA user_version=5;');
     db.exec('COMMIT');
     return { version: SCHEMA_VERSION, ...(backup ? { backup } : {}) };
   } catch (error) {

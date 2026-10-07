@@ -2,6 +2,7 @@ import type {
   Answer, AppSettings, Bootstrap, Citation, Confirmation, Credential, Document, Operation, PublicSettings, QuestionRecord, Scenario, Work, WorkDetail, WorkPackApi,
 } from '../shared/contracts';
 import { SCENARIO_TEMPLATES } from '../shared/templates';
+import { apiBaseUrl, apiProvider } from '../shared/ai-providers';
 
 /** 브라우저 미리보기 전용 예시 어댑터. 모든 값은 소스 내 합성 데이터이며 메모리에만 존재합니다. */
 const PV = '[디자인 미리보기 · 예시 데이터]';
@@ -88,7 +89,7 @@ export function createPreviewApi(): WorkPackApi {
   const questions = new Map<string, QuestionRecord[]>();
   const secrets: Record<string, string> = { ...first.secrets };
   let settings: PublicSettings = {
-    baseUrl: 'https://ai-gateway.example/v1', model: '예시-모델-ID', embeddingProvider: 'local', embeddingModel: '예시-검색-모델',
+    baseUrl: '', model: '', embeddingProvider: 'local', embeddingModel: 'Xenova/multilingual-e5-small',connectionMode:'api',apiProvider:'local',subscriptionProvider:'codex',allowExternalAi:false,
     setupComplete: true, hasApiKey: false,
   };
   const get = (id: string): WorkDetail => {
@@ -103,6 +104,8 @@ export function createPreviewApi(): WorkPackApi {
   const index = (d: WorkDetail) => { d.indexStatus = { state: 'ready', message: `${PV} 문서 검토 후 자동 색인 동작 예시 · 실제 모델은 실행하지 않았습니다.` }; };
 
   return {
+    async subscriptionStatus(provider) { await wait(); return { provider,installed:false,authenticated:false,message:`${PV} 실제 CLI 설치·로그인 상태를 검사하지 않았습니다.` }; },
+    async loginSubscription(provider) { await wait(); return { provider,installed:false,authenticated:false,message:`${PV} 실제 로그인은 실행하지 않았습니다. 데스크톱 앱에서 공식 CLI로 로그인하세요.` }; },
     async bootstrap(): Promise<Bootstrap> {
       await wait(150);
       return {
@@ -118,7 +121,7 @@ export function createPreviewApi(): WorkPackApi {
     async saveSettings(s: AppSettings & { apiKey?: string }) {
       await wait();
       const { apiKey, ...rest } = s;
-      settings = { ...rest, hasApiKey: settings.hasApiKey || !!apiKey }; // 키 값은 보관하지 않음
+      settings = { ...rest, hasApiKey: !!apiKey || settings.hasApiKey && apiProvider(settings)===apiProvider(rest) && apiBaseUrl(settings)===apiBaseUrl(rest) }; // 키 값은 보관하지 않음
       return clone(settings);
     },
     async testConnection() {

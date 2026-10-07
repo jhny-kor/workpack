@@ -9,7 +9,7 @@ test.beforeEach(async ({ page }) => {
       const bootstrap = instance.bootstrap.bind(instance), save = instance.saveSettings.bind(instance);
       let current: AppSettings | undefined, check: ConnectionCheck = { state: 'unverified' }, cancelled = false;
       const signature = (s: AppSettings) => JSON.stringify([s.baseUrl, s.model, s.caPath ?? '']);
-      instance.bootstrap = async () => { const result = await bootstrap(); current ??= result.settings; return { ...result, settings: { ...result.settings, hasApiKey: true, connectionCheck: check } }; };
+      instance.bootstrap = async () => { const result = await bootstrap(); current ??= { ...result.settings, baseUrl:'https://synthetic.local/v1',model:'synthetic-model' }; return { ...result, settings: { ...current, hasApiKey: true, connectionCheck: check } }; };
       instance.saveSettings = async input => { if (!current || signature(input) !== signature(current) || input.apiKey) check = { state: 'unverified' }; current = input; return { ...(await save(input)), hasApiKey: true, connectionCheck: check }; };
       instance.testConnection = async input => {
         check = { state: 'unverified' }; cancelled = false;
@@ -40,7 +40,7 @@ test('연결 성공을 하단에 반영하고 저장·화면 전환 후 유지�
   await page.getByRole('button', { name: '업무 홈', exact: true }).click();
   await expect(page.locator('.ai-state')).toContainText('연결 확인됨');
   await page.getByRole('button', { name: '설정', exact: true }).click();
-  await page.getByLabel('개인 API 키', { exact: true }).fill('synthetic-new-key');
+  await page.getByLabel('개인 API 키 (선택)', { exact: true }).fill('synthetic-new-key');
   await page.getByRole('button', { name: '설정 저장', exact: true }).click();
   await expect(page.locator('.ai-state')).toContainText('연결 미확인');
   await page.getByRole('button', { name: '연결 테스트', exact: true }).click();
