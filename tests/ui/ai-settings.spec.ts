@@ -128,7 +128,57 @@ test('구독 모델을 명시적으로 조회하고 서비스 변경 시 이전 
   await expect(model).toHaveValue('');
   await expect(page.locator('#subscription-model-list option')).toHaveCount(0);
   await lookup.click();
-  await expect(page.locator('#subscription-model-list option')).toHaveAttribute('value','preview-claude-subscription-model');
+  await expect(page.locator('#subscription-model-list option[value="claude-opus-5-5"]')).toHaveCount(1);
+});
+
+test('구독 상세 모델별 추론 범위를 표시하고 변경 시 초기화한다',async({page})=>{
+  await page.getByRole('tab',{name:'구독 로그인',exact:true}).click();
+  const choice=page.getByLabel('구독 채팅 모델 선택',{exact:true});
+  const effort=page.getByLabel('추론 수준',{exact:true});
+  const lookup=page.getByRole('button',{name:'구독 모델 목록 조회',exact:true});
+  await expect(effort).toBeDisabled();
+  await page.getByLabel('외부 AI로 질문과 선택한 문서 근거를 전송하는 데 동의합니다.').check();
+  await lookup.click();
+  await choice.selectOption('preview-codex-model');
+  await expect(effort).toBeEnabled();
+  await expect(effort.locator('option')).toHaveText(['자동 (CLI 기본값)','낮음 · low','보통 · medium','높음 · high','매우 높음 · xhigh']);
+  await effort.selectOption('xhigh');
+  await page.getByLabel('구독 채팅 모델 ID (선택)',{exact:true}).fill('unknown-user-model');
+  await expect(effort).toBeDisabled();
+  await expect(effort).toHaveValue('');
+  await page.getByRole('radio',{name:/Claude Code/}).check();
+  await lookup.click();
+  await expect(choice.locator('option[value="claude-opus-5-5"]')).toHaveText('Claude Opus 5.5 · claude-opus-5-5');
+  await choice.selectOption('claude-opus-5-5');
+  await expect(effort.locator('option')).toHaveText(['자동 (CLI 기본값)','낮음 · low','보통 · medium','높음 · high','매우 높음 · xhigh','최대 · max']);
+  await effort.selectOption('max');
+  await choice.selectOption('opus');
+  await expect(effort).toBeDisabled();
+  await expect(effort).toHaveValue('');
+  await choice.selectOption('claude-opus-5-5');
+  await effort.selectOption('high');
+  await page.getByRole('tab',{name:'API 키 입력',exact:true}).click();
+  await page.getByRole('tab',{name:'구독 로그인',exact:true}).click();
+  await expect(page.getByLabel('구독 채팅 모델 ID (선택)',{exact:true})).toHaveValue('');
+  await expect(effort).toHaveValue('');
+});
+
+test('구독 모델과 추론 수준을 저장하고 재조회까지 저장된 선택을 보존한다',async({page})=>{
+  await page.getByRole('tab',{name:'구독 로그인',exact:true}).click();
+  await page.getByLabel('외부 AI로 질문과 선택한 문서 근거를 전송하는 데 동의합니다.').check();
+  await page.getByRole('button',{name:'구독 모델 목록 조회',exact:true}).click();
+  await page.getByLabel('구독 채팅 모델 선택',{exact:true}).selectOption('preview-codex-model');
+  await page.getByLabel('추론 수준',{exact:true}).selectOption('high');
+  await page.getByRole('button',{name:'설정 저장',exact:true}).click();
+  await expect(page.getByText('설정을 저장했습니다.',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'업무 홈',exact:true}).click();
+  await page.getByRole('button',{name:'설정',exact:true}).click();
+  await expect(page.getByLabel('구독 채팅 모델 ID (선택)',{exact:true})).toHaveValue('preview-codex-model');
+  await expect(page.getByText(/저장된 추론 수준: 높음 · high/)).toBeVisible();
+  await page.getByRole('button',{name:'구독 모델 목록 조회',exact:true}).click();
+  await expect(page.getByLabel('추론 수준',{exact:true})).toHaveValue('high');
+  await page.getByRole('radio',{name:/Claude Code/}).check();
+  await expect(page.getByLabel('추론 수준',{exact:true})).toHaveValue('');
 });
 
 test('구독 모델 조회 취소 후 이전 목록을 다시 적용하지 않는다',async({page})=>{

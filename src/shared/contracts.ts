@@ -2,8 +2,11 @@ export type ConfirmationStatus = 'pending' | 'answered' | 'reviewed';
 export type ScenarioStatus = 'draft' | 'approved' | 'needs-review';
 export type ApiProvider = 'openai'|'anthropic'|'google'|'local';
 export type SubscriptionProvider = 'codex'|'claude-code';
+export type ReasoningEffort = 'none'|'minimal'|'low'|'medium'|'high'|'xhigh'|'max'|'ultra';
+export interface SubscriptionModelOption {id:string;label:string;effortLevels:ReasoningEffort[];defaultEffort?:ReasoningEffort;}
+export interface SubscriptionModelCatalog {models:string[];options:SubscriptionModelOption[];source:'cli-catalog'|'official-models'|'official-aliases';message:string;}
 export interface SubscriptionStatus {provider:SubscriptionProvider;installed:boolean;authenticated:boolean;message:string;}
-export interface AppSettings {baseUrl:string;model:string;embeddingProvider:'local'|'internal';embeddingModel:string;embeddingBaseUrl?:string;caPath?:string;setupComplete:boolean;setupStep?:1|2|3|4;connectionMode?:'api'|'subscription';apiProvider?:ApiProvider;subscriptionProvider?:SubscriptionProvider;allowExternalAi?:boolean;openaiOrganizationId?:string;openaiProjectId?:string;anthropicWorkspaceId?:string;}
+export interface AppSettings {baseUrl:string;model:string;embeddingProvider:'local'|'internal';embeddingModel:string;embeddingBaseUrl?:string;caPath?:string;setupComplete:boolean;setupStep?:1|2|3|4;connectionMode?:'api'|'subscription';apiProvider?:ApiProvider;subscriptionProvider?:SubscriptionProvider;allowExternalAi?:boolean;openaiOrganizationId?:string;openaiProjectId?:string;anthropicWorkspaceId?:string;reasoningEffort?:ReasoningEffort;}
 export interface ConnectionCheck {state:'unverified'|'verified'|'failed';checkedAt?:string;}
 export interface PublicSettings extends AppSettings {hasApiKey:boolean;connectionCheck?:ConnectionCheck;}
 export interface Work {id:string;title:string;purpose:string;owner:string;cycle:string;inputs?:string;outputs?:string;systems?:string;revision:number;updatedAt:string;}
@@ -32,7 +35,7 @@ export interface Bootstrap {settings:PublicSettings;works:Work[];checks:RuntimeC
 export interface WorkPackApi {
   bootstrap():Promise<Bootstrap>;
   subscriptionStatus(provider:SubscriptionProvider):Promise<SubscriptionStatus>;
-  subscriptionModels(provider:SubscriptionProvider):Promise<{models:string[];source:'cli-catalog'|'official-aliases';message:string}>;
+  subscriptionModels(provider:SubscriptionProvider):Promise<SubscriptionModelCatalog>;
   loginSubscription(provider:SubscriptionProvider):Promise<SubscriptionStatus>;
   getModels(settings:AppSettings & {apiKey?:string}):Promise<{models:string[]}>;
   saveSettings(settings:AppSettings & {apiKey?:string}):Promise<PublicSettings>;

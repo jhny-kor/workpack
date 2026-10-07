@@ -32,7 +32,7 @@ export class Service implements WorkPackApi {
   private importIndexId?:string;
   private connectionChecks=new Map<string,{state:'verified'|'failed';checkedAt:string}>();
   private chatSettingsGeneration=0;
-  private chatSignature(settings:AppSettings,key:string){return createHash('sha256').update(JSON.stringify([subscriptionMode(settings)?'subscription':'api',subscriptionMode(settings)?settings.subscriptionProvider:apiProvider(settings),subscriptionMode(settings)?'':apiBaseUrl(settings),settings.model,settings.caPath??'',settings.allowExternalAi??false,subscriptionMode(settings)?'':key,settings.openaiOrganizationId??'',settings.openaiProjectId??'',settings.anthropicWorkspaceId??''])).digest('hex');}
+  private chatSignature(settings:AppSettings,key:string){return createHash('sha256').update(JSON.stringify([subscriptionMode(settings)?'subscription':'api',subscriptionMode(settings)?settings.subscriptionProvider:apiProvider(settings),subscriptionMode(settings)?'':apiBaseUrl(settings),settings.model,settings.caPath??'',settings.allowExternalAi??false,subscriptionMode(settings)?'':key,settings.openaiOrganizationId??'',settings.openaiProjectId??'',settings.anthropicWorkspaceId??'',settings.reasoningEffort??''])).digest('hex');}
   private publicSettings(){const settings=this.store.getSettings();return {...settings,connectionCheck:this.connectionChecks.get(this.chatSignature(settings,this.store.apiKey()))??{state:'unverified' as const}};}
   constructor(readonly store:Store,private host:Host){}
   private begin(kind:Operation['kind'],id='',total?:number){if(this.operations.get(id)?.state.status==='running')throw new Error('이미 처리 중인 작업이 있습니다. 완료하거나 취소한 뒤 다시 시도하세요.');const operation={state:{kind,status:'running',completed:0,...(total!==undefined?{total}:{})} as Operation,controller:new AbortController()};this.operations.set(id,operation);return operation;}
@@ -47,6 +47,8 @@ export class Service implements WorkPackApi {
   async subscriptionModels(provider:SubscriptionProvider){this.checkSubscription(provider);const op=this.begin('connection','settings',1);try{op.state.message='구독 모델 목록을 조회하고 있습니다. 실제 사용 가능 여부는 연결 테스트로 확인하세요.';const result=await subscriptionModels(provider,op.controller.signal);this.cancelled(op.controller.signal);op.state.completed=1;this.finish(op);return result;}catch(error){this.finish(op,error);throw error;}}
   async loginSubscription(provider:SubscriptionProvider){this.checkSubscription(provider);const op=this.begin('connection','settings',1);try{op.state.message='공식 로그인 화면에서 인증하세요. WorkPack은 비밀번호를 받지 않습니다.';const result=await loginSubscription(provider,op.controller.signal);this.cancelled(op.controller.signal);op.state.completed=1;this.finish(op);return result;}catch(error){this.finish(op,error);throw error;}}
   private validateAiSettings(input:AppSettings){
+    if(input.reasoningEffort!==undefined&&!['none','minimal','low','medium','high','xhigh','max','ultra'].includes(input.reasoningEffort))throw new Error('추론 수준이 올바르지 않습니다.');
+    if(!subscriptionMode(input)&&input.reasoningEffort!==undefined)throw new Error('추론 수준 선택은 구독 연결에서 사용하세요.');
     if(input.connectionMode!==undefined&&!['api','subscription'].includes(input.connectionMode)||input.apiProvider!==undefined&&!['openai','anthropic','google','local'].includes(input.apiProvider)||input.subscriptionProvider!==undefined&&!['codex','claude-code'].includes(input.subscriptionProvider)||input.allowExternalAi!==undefined&&typeof input.allowExternalAi!=='boolean')throw new Error('AI 연결 방식이 올바르지 않습니다.');
     for(const field of ['openaiOrganizationId','openaiProjectId','anthropicWorkspaceId'] as const)if(input[field]!==undefined){const value=text(input[field]);if(value&&/[^\x21-\x7e]/u.test(value))throw new Error('조직·프로젝트·워크스페이스 ID에는 공백이나 제어 문자를 사용할 수 없습니다.');}
   }
@@ -69,7 +71,7 @@ export class Service implements WorkPackApi {
     if(input.apiKey!==undefined)text(input.apiKey);
     if(input.caPath!==undefined)text(input.caPath);
     if(input.embeddingBaseUrl!==undefined)text(input.embeddingBaseUrl);
-    const providerIds=Object.fromEntries((['openaiOrganizationId','openaiProjectId','anthropicWorkspaceId'] as const).filter(field=>input[field]!==undefined).map(field=>[field,input[field]]));
+    const providerIds=Object.fromEntries((['openaiOrganizationId','openaiProjectId','anthropicWorkspaceId','reasoningEffort'] as const).filter(field=>input[field]!==undefined).map(field=>[field,input[field]]));
     if(input.setupStep!==undefined&&![1,2,3,4].includes(input.setupStep))throw new Error('설정 진행 단계가 올바르지 않습니다.');
     const priorSignature=this.chatSignature(this.store.getSettings(),this.store.apiKey());
     const provider=requiresExternalConsent(input)?'local':input.embeddingProvider;

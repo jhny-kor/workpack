@@ -12,7 +12,7 @@ import {chatSubscription,loginSubscription,subscriptionStatus} from '../src/main
 import {aiConfigured} from '../src/shared/ai-providers';
 vi.mock('../src/main/llm/subscription',()=>({
   subscriptionStatus:vi.fn(async provider=>({provider,installed:true,authenticated:true,message:'합성 구독 인증'})),
-  subscriptionModels:vi.fn(async()=>({models:['synthetic-subscription-model'],source:'cli-catalog',message:'합성 목록 · 접근 미확인'})),
+  subscriptionModels:vi.fn(async()=>({models:['synthetic-subscription-model'],options:[{id:'synthetic-subscription-model',label:'합성 모델',effortLevels:['low','medium','high']}],source:'cli-catalog',message:'합성 목록 · 접근 미확인'})),
   loginSubscription:vi.fn(async provider=>({provider,installed:true,authenticated:true,message:'합성 로그인'})),
   chatSubscription:vi.fn(async()=>JSON.stringify({answer:'정산 자료를 대조합니다. [1]',usedCitationIds:['1'],missing:[]})),
 }));
@@ -22,6 +22,12 @@ function fixture(){const root=mkdtempSync(join(tmpdir(),'workpack-ai-profile-'))
 function document(store:Store){const detail=store.createWork({title:'합성 업무',purpose:'검증',owner:'합성 담당자',cycle:'매월'}),id=randomUUID();detail.documents.push({id,name:'근거.txt',status:'ready',markdown:'정산 자료를 대조합니다.',createdAt:new Date().toISOString(),secretReviewRequired:false});store.saveWork(detail);store.replaceChunks(detail.work.id,id,[{id:randomUUID(),documentId:id,text:'정산 자료를 대조합니다.',location:'본문'}]);return detail.work.id;}
 afterEach(async()=>{vi.clearAllMocks();await Promise.all(servers.splice(0).map(server=>new Promise<void>(r=>{server.close(()=>r());server.closeAllConnections();})));for(const store of stores.splice(0))store.close();for(const root of roots.splice(0))rmSync(root,{recursive:true,force:true});});
 describe('제공사별 개인 키와 실제 서비스 분기',()=>{
+  it('구독 추론 수준을 저장·전달하며 변경 시 연결 확인을 무효화하고 API에는 적용하지 않는다',async()=>{
+    const {service,store}=fixture();const input:AppSettings={...DEFAULT_SETTINGS,connectionMode:'subscription',subscriptionProvider:'codex',model:'synthetic-subscription-model',allowExternalAi:true,reasoningEffort:'medium'};
+    await service.saveSettings(input);expect(store.getSettings().reasoningEffort).toBe('medium');await service.testConnection(input);expect(chatSubscription).toHaveBeenCalledWith(expect.objectContaining({reasoningEffort:'medium'}),expect.any(String),expect.any(String),expect.any(AbortSignal));expect((await service.bootstrap()).settings.connectionCheck?.state).toBe('verified');
+    await service.saveSettings({...input,reasoningEffort:'high'});expect((await service.bootstrap()).settings.connectionCheck?.state).toBe('unverified');await service.saveSettings({...input,reasoningEffort:undefined});expect(store.getSettings().reasoningEffort).toBeUndefined();
+    await expect(service.saveSettings({...input,reasoningEffort:'bad' as 'high'})).rejects.toThrow('추론 수준');await expect(service.saveSettings({...input,connectionMode:'api'})).rejects.toThrow('구독 연결');
+  });
   it('구독 목록 조회는 응답 생성 없이 반환하고 잘못된 제공사는 거부한다',async()=>{
     const {service}=fixture();expect(await service.subscriptionModels('codex')).toMatchObject({models:['synthetic-subscription-model']});expect(chatSubscription).not.toHaveBeenCalled();expect((await service.bootstrap()).settings.connectionCheck?.state).toBe('unverified');
     await expect(service.subscriptionModels('bad' as 'codex')).rejects.toThrow('구독 서비스');

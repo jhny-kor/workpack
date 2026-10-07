@@ -3,7 +3,7 @@ import { CircleCheck, Eye, EyeOff, LoaderCircle, Building2, ChevronRight, Refres
 import openaiIcon from './assets/providers/openai.png';
 import anthropicIcon from './assets/providers/anthropic.png';
 import googleIcon from './assets/providers/google.ico';
-import type { ApiProvider, SubscriptionProvider, SubscriptionStatus } from '../shared/contracts';
+import type { ApiProvider, ReasoningEffort, SubscriptionModelOption, SubscriptionProvider, SubscriptionStatus } from '../shared/contracts';
 import { API_PROVIDERS, apiBaseUrl, apiProvider, requiresExternalConsent, subscriptionMode } from '../shared/ai-providers';
 import type { Draft } from './onboarding';
 import { useCtx } from './ctx';
@@ -13,6 +13,7 @@ import { errMsg } from './util';
 
 const SUBSCRIPTIONS = [{ id: 'codex', label: 'Codex' }, { id: 'claude-code', label: 'Claude Code' }] as const;
 const PROVIDER_ICONS = { openai: openaiIcon, anthropic: anthropicIcon, google: googleIcon };
+const EFFORT_LABELS: Record<ReasoningEffort,string> = { none:'없음',minimal:'최소',low:'낮음',medium:'보통',high:'높음',xhigh:'매우 높음',max:'최대',ultra:'최상' };
 
 export function AiConnectionForm({ draft, setDraft, hasKey }: { draft: Draft; setDraft: Dispatch<SetStateAction<Draft>>; hasKey?: boolean }) {
   const c = useCtx();
@@ -20,6 +21,7 @@ export function AiConnectionForm({ draft, setDraft, hasKey }: { draft: Draft; se
   const [state, setState] = useState<'idle'|'run'|'ok'|'fail'>('idle');
   const [message, setMessage] = useState('');
   const [models, setModels] = useState<string[]>([]);
+  const [subscriptionOptions, setSubscriptionOptions] = useState<SubscriptionModelOption[]>([]);
   const [modelState, setModelState] = useState<'idle'|'run'|'ok'|'fail'>('idle');
   const [modelMessage, setModelMessage] = useState('');
   const modelGeneration = useRef(0);
@@ -35,17 +37,30 @@ export function AiConnectionForm({ draft, setDraft, hasKey }: { draft: Draft; se
   const saved = c.settings;
   const savedKey = hasKey && saved && !subscriptionMode(saved) && !subscription && apiProvider(saved) === provider && apiBaseUrl(saved) === apiBaseUrl(draft);
   const set = <K extends keyof Draft>(key:K,value:Draft[K]) => setDraft(old => ({...old,[key]:value}));
-  useEffect(() => { generation.current++; setState('idle'); setMessage(''); }, [draft.baseUrl,draft.model,draft.apiKey,draft.caPath,draft.connectionMode,draft.apiProvider,draft.subscriptionProvider,draft.allowExternalAi,draft.openaiOrganizationId,draft.openaiProjectId,draft.anthropicWorkspaceId]);
-  useEffect(() => { modelGeneration.current++; setModelState('idle'); setModelMessage(''); setModels([]); }, [draft.baseUrl,draft.apiKey,draft.caPath,draft.connectionMode,draft.apiProvider,draft.subscriptionProvider,draft.allowExternalAi,draft.openaiOrganizationId,draft.openaiProjectId,draft.anthropicWorkspaceId]);
+  const selectedModel = subscriptionOptions.find(option=>option.id===draft.model);
+  const chooseModel = (model:string) => setDraft(old=>({...old,model,reasoningEffort:undefined}));
+  useEffect(() => { generation.current++; setState('idle'); setMessage(''); }, [draft.baseUrl,draft.model,draft.reasoningEffort,draft.apiKey,draft.caPath,draft.connectionMode,draft.apiProvider,draft.subscriptionProvider,draft.allowExternalAi,draft.openaiOrganizationId,draft.openaiProjectId,draft.anthropicWorkspaceId]);
+  useEffect(() => { modelGeneration.current++; setModelState('idle'); setModelMessage(''); setModels([]); setSubscriptionOptions([]); }, [draft.baseUrl,draft.apiKey,draft.caPath,draft.connectionMode,draft.apiProvider,draft.subscriptionProvider,draft.allowExternalAi,draft.openaiOrganizationId,draft.openaiProjectId,draft.anthropicWorkspaceId]);
   useEffect(() => () => { generation.current++; modelGeneration.current++; loginGeneration.current++; if(running.current) void c.api.cancelOperation('settings').catch(() => undefined); }, [c.api]);
   useEffect(() => { if(!subscription) return; let live = true; setStatusBusy(true); void Promise.all(SUBSCRIPTIONS.map(async item => [item.id,await c.api.subscriptionStatus(item.id)] as const)).then(entries => { if(live) setStatuses(Object.fromEntries(entries)); },error => { if(live) setMessage(errMsg(error)); }).finally(() => { if(live) setStatusBusy(false); }); return () => { live = false; }; }, [c.api,subscription]);
-  const chooseProvider = (next:ApiProvider) => { if(next===provider) return; setShow(false); setDraft(old => ({...old,apiProvider:next,apiKey:'',baseUrl:'',model:'',caPath:'',allowExternalAi:false,openaiOrganizationId:'',openaiProjectId:'',anthropicWorkspaceId:''})); };
-  const chooseMode = (mode:'api'|'subscription') => { loginGeneration.current++; setDraft(old => ({...old,connectionMode:mode,apiKey:'',model:old.connectionMode===mode?old.model:'',subscriptionProvider:old.subscriptionProvider??'codex'})); };
-  const chooseSubscription = (next:SubscriptionProvider) => { if(next===(draft.subscriptionProvider??'codex')) return; setDraft(old=>({...old,subscriptionProvider:next,model:''})); };
+  const chooseProvider = (next:ApiProvider) => { if(next===provider) return; setShow(false); setDraft(old => ({...old,apiProvider:next,apiKey:'',baseUrl:'',model:'',reasoningEffort:undefined,caPath:'',allowExternalAi:false,openaiOrganizationId:'',openaiProjectId:'',anthropicWorkspaceId:''})); };
+  const chooseMode = (mode:'api'|'subscription') => { loginGeneration.current++; setDraft(old => ({...old,connectionMode:mode,apiKey:'',model:old.connectionMode===mode?old.model:'',reasoningEffort:old.connectionMode===mode?old.reasoningEffort:undefined,subscriptionProvider:old.subscriptionProvider??'codex'})); };
+  const chooseSubscription = (next:SubscriptionProvider) => { if(next===(draft.subscriptionProvider??'codex')) return; setDraft(old=>({...old,subscriptionProvider:next,model:'',reasoningEffort:undefined})); };
   const login = async (next:SubscriptionProvider) => { const token=++loginGeneration.current; running.current=true; chooseSubscription(next); setLoginBusy(next); setMessage(''); try { const status=await c.api.loginSubscription(next); if(token!==loginGeneration.current) return; setStatuses(old=>({...old,[next]:status})); setMessage(status.message); } catch(error) { if(token===loginGeneration.current) setMessage(errMsg(error)); } finally { running.current=false; if(token===loginGeneration.current) setLoginBusy(null); } };
   const refresh = async () => { setStatusBusy(true); try { const entries=await Promise.all(SUBSCRIPTIONS.map(async item=>[item.id,await c.api.subscriptionStatus(item.id)] as const)); setStatuses(Object.fromEntries(entries)); } catch(error) { setMessage(errMsg(error)); } finally { setStatusBusy(false); } };
   const test = async () => { const token=++generation.current; running.current=true; setState('run'); setMessage(''); try { const {apiKey,...rest}=draft; const result=await c.api.testConnection({...rest,apiKey:apiKey||undefined}); if(token!==generation.current) return; setState(result.ok?'ok':'fail'); setMessage(result.message); if(!subscription) setModels(result.models); } catch(error) { if(token===generation.current) { setState('fail'); setMessage(errMsg(error)); } } finally { running.current=false; await c.reload(); } };
-  const getSubscriptionModels = async () => { const token=++modelGeneration.current; running.current=true; setModelState('run'); setModelMessage(''); try { const result=await c.api.subscriptionModels(draft.subscriptionProvider??'codex'); if(token!==modelGeneration.current) return; setModels(result.models); setModelState('ok'); setModelMessage(c.preview?'미리보기: 합성 구독 모델 목록입니다. 실제 로그인·모델 조회·답변 생성은 하지 않았습니다.':`${result.source==='cli-catalog'?'CLI 모델 카탈로그':'공식 모델 별칭'} · ${result.models.length}개. ${result.message} 목록에 있어도 계정 사용 가능 여부는 미확인입니다. 선택 후 연결 테스트로 실제 응답을 확인하세요.`); } catch(error) { if(token===modelGeneration.current) { setModelState('fail'); setModelMessage(errMsg(error)); } } finally { running.current=false; } };
+  const getSubscriptionModels = async () => {
+    const token=++modelGeneration.current; running.current=true; setModelState('run'); setModelMessage('');
+    try {
+      const result=await c.api.subscriptionModels(draft.subscriptionProvider??'codex');
+      if(token!==modelGeneration.current) return;
+      setModels(result.models); setSubscriptionOptions(result.options);
+      setDraft(old=>old.reasoningEffort&&!result.options.find(option=>option.id===old.model)?.effortLevels.includes(old.reasoningEffort)?{...old,reasoningEffort:undefined}:old);
+      setModelState('ok');
+      setModelMessage(c.preview?'미리보기: 합성 구독 모델 목록입니다. 실제 로그인·모델 조회·답변 생성은 하지 않았습니다.':`${result.source==='cli-catalog'?'CLI 모델 카탈로그':result.source==='official-models'?'공식 모델 버전·별칭':'공식 모델 별칭'} · ${result.models.length}개. ${result.message} 목록에 있어도 계정 사용 가능 여부는 미확인입니다. 선택 후 연결 테스트로 실제 응답을 확인하세요.`);
+    } catch(error) { if(token===modelGeneration.current) { setModelState('fail'); setModelMessage(errMsg(error)); } }
+    finally { running.current=false; }
+  };
   const getModels = async () => { const token=++modelGeneration.current; running.current=true; setModelState('run'); setModelMessage(''); try { const {apiKey,...rest}=draft; const result=await c.api.getModels({...rest,apiKey:apiKey||undefined}); if(token!==modelGeneration.current) return; setModels(result.models); setModelState('ok'); setModelMessage(c.preview?'미리보기: 예시 모델 목록입니다. 실제 API 조회나 답변 생성은 하지 않았습니다.':`모델 목록 조회 완료 · ${result.models.length}개. 목록 조회는 답변 생성 성공을 의미하지 않습니다.`); } catch(error) { if(token===modelGeneration.current) { setModelState('fail'); setModelMessage(errMsg(error)); } } finally { running.current=false; } };
   const external = requiresExternalConsent(draft);
   const blocked = state==='run'||modelState==='run'||loginBusy!==null;
@@ -68,7 +83,10 @@ export function AiConnectionForm({ draft, setDraft, hasKey }: { draft: Draft; se
       <Note tone="info"><b>WorkPack은 비밀번호를 직접 받지 않습니다.</b> 서비스의 공식 로그인에서 인증합니다. CLI는 이 PC에 별도로 설치되어 있어야 하며, 로그인 후 상태를 다시 확인하세요.</Note>
       <div><button type="button" className="btn" disabled={blocked||!draft.allowExternalAi} onClick={getSubscriptionModels}><Busy on={modelState==='run'}>{modelState==='run'?'구독 모델 목록 조회 중…':'구독 모델 목록 조회'}</Busy></button></div>
       {modelMessage && <Note tone={modelState==='fail'?'fail':'info'}>{modelMessage}</Note>}
-      <Field id="subscriptionModel" label="구독 채팅 모델 ID (선택)" hint="비우면 CLI 기본 모델을 사용합니다. 목록은 계정 사용 가능 여부를 보장하지 않으며 연결 테스트가 선택한 모델의 실제 응답을 확인합니다."><input id="subscriptionModel" className="mono" disabled={blocked} list="subscription-model-list" value={draft.model} placeholder="비우면 CLI 기본 모델" onChange={event=>set('model',event.target.value)} spellCheck={false}/><datalist id="subscription-model-list">{models.map(model=><option key={model} value={model}/>)}</datalist></Field>
+      <Field id="subscriptionModelChoice" label="구독 채팅 모델 선택" hint="목록 조회 후 상세 버전 또는 최신 모델 별칭을 선택하세요. 계정 사용 가능 여부는 연결 테스트로 확인합니다."><select id="subscriptionModelChoice" disabled={blocked} value={selectedModel?.id??(draft.model?'custom':'')} onChange={event=>{if(event.target.value!=='custom')chooseModel(event.target.value);}}><option value="">CLI 기본 모델 (자동)</option>{subscriptionOptions.map(option=><option key={option.id} value={option.id}>{option.label} · {option.id}</option>)}{draft.model&&!selectedModel&&<option value="custom">직접 입력 · {draft.model}</option>}</select></Field>
+      <Field id="subscriptionModel" label="구독 채팅 모델 ID (선택)" hint="직접 입력도 가능합니다. 비우면 CLI 기본 모델을 사용합니다."><input id="subscriptionModel" className="mono" disabled={blocked} list="subscription-model-list" value={draft.model} placeholder="비우면 CLI 기본 모델" onChange={event=>chooseModel(event.target.value)} spellCheck={false}/><datalist id="subscription-model-list">{models.map(model=><option key={model} value={model}/>)}</datalist></Field>
+      <Field id="reasoningEffort" label="추론 수준" hint={selectedModel?.effortLevels.length?`선택한 모델에서 확인된 수준만 표시합니다. 자동은 CLI 기본값${selectedModel.defaultEffort?` (${EFFORT_LABELS[selectedModel.defaultEffort]})`:''}을 사용하며 높은 수준은 응답 시간·사용량이 늘 수 있습니다.`:'모델 목록에서 지원 범위가 확인된 모델을 선택하면 추론 수준을 지정할 수 있습니다. 기본·미확인 모델은 자동만 사용합니다.'}><select id="reasoningEffort" disabled={blocked||!selectedModel?.effortLevels.length} value={draft.reasoningEffort??''} onChange={event=>set('reasoningEffort',event.target.value?event.target.value as ReasoningEffort:undefined)}><option value="">자동 (CLI 기본값)</option>{selectedModel?.effortLevels.map(effort=><option key={effort} value={effort}>{EFFORT_LABELS[effort]} · {effort}</option>)}</select></Field>
+      {draft.reasoningEffort&&!selectedModel && <small className="sub">저장된 추론 수준: {EFFORT_LABELS[draft.reasoningEffort]} · {draft.reasoningEffort}. 모델 목록을 조회해 지원 범위를 다시 확인하세요. 저장된 값은 조회 전까지 유지됩니다.</small>}
       <small className="sub">연결 테스트는 선택한 모델 하나에만 실제 요청을 보냅니다. 구독 사용량이 차감될 수 있으며, 계정의 추가 사용·크레딧 설정과 모델별 이용 조건을 확인하세요.</small>
       <details className="ai-advanced"><summary>API로 연결하려면</summary><p className="sub">[API 키 입력]에서 제공사를 선택하면 필요한 입력란만 표시됩니다.</p><input disabled placeholder="예: 발급받은 API 키 입력" aria-label="API 입력 예시"/></details>
     </div> : <div className="ai-provider-layout">

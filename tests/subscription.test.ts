@@ -35,7 +35,39 @@ describe('구독 공식 CLI 연결의 인증·실행 경계',()=>{
   });
   it('Claude 공식 별칭은 구독 인증 뒤 반환하며 실제 사용 권한으로 표시하지 않는다',async()=>{
     fake.responses=[{stdout:'{"loggedIn":true,"authMethod":"claude.ai"}'}];
-    const result=await subscriptionModels('claude-code');expect(result).toMatchObject({models:['sonnet','opus','haiku','fable','best'],source:'official-aliases'});expect(result.message).toContain('응답 검사');expect(result.message).toContain('크레딧');expect(fake.calls).toHaveLength(1);
+    const result=await subscriptionModels('claude-code');expect(result.source).toBe('official-models');expect(result.models).toContain('claude-opus-5-5');expect(result.models).toContain('sonnet');expect(result.options.find(model=>model.id==='claude-opus-5-5')).toMatchObject({label:'Claude Opus 5.5',effortLevels:['low','medium','high','xhigh','max'],defaultEffort:'medium'});expect(result.options.find(model=>model.id==='claude-haiku-4-5-20251001')?.effortLevels).toEqual([]);expect(result.message).toContain('응답 검사');expect(result.message).toContain('크레딧');expect(fake.calls).toHaveLength(1);
+  });
+  it('Codex 모델마다 카탈로그에 명시된 수준만 반환하고 알 수 없는 수준은 제외한다',async()=>{
+    fake.responses=[{stderr:'Logged in using ChatGPT'},{stdout:'--bundled'},{stdout:JSON.stringify({models:[{slug:'light',display_name:'Light model',visibility:'list',default_reasoning_level:'medium',supported_reasoning_levels:[{effort:'low'},{effort:'medium'},{effort:'unknown'},{effort:'low'}]},{slug:'deep',visibility:'list',default_reasoning_level:'max',supported_reasoning_levels:[{effort:'high'},{effort:'max'}]}]})}];
+    expect((await subscriptionModels('codex')).options).toEqual([{id:'light',label:'Light model',effortLevels:['low','medium'],defaultEffort:'medium'},{id:'deep',label:'deep',effortLevels:['high','max'],defaultEffort:'max'}]);
+  });
+  it('Claude 상세 모델의 추론 수준을 --effort로 전달한다',async()=>{
+    fake.responses=[{stdout:'{"loggedIn":true,"authMethod":"claude.ai"}'},{stdout:'--safe-mode --tools --strict-mcp-config --no-session-persistence --disable-slash-commands --effort'},{stdout:'{"result":"OK"}'}];
+    expect(await chatSubscription({...DEFAULT_SETTINGS,subscriptionProvider:'claude-code',model:'claude-opus-5-5',reasoningEffort:'xhigh'},'system','question')).toBe('OK');
+    expect(fake.calls[2].args.slice(-4)).toEqual(['--model','claude-opus-5-5','--effort','xhigh']);
+  });
+  it('Codex의 선택 모델 지원 수준을 다시 확인하고 설정 인자로 전달한다',async()=>{
+    fake.responses=[{stderr:'Logged in using ChatGPT'},{stdout:'--ignore-user-config --ignore-rules --ephemeral'},{stdout:'--bundled'},{stdout:JSON.stringify({models:[{slug:'gpt-deep',visibility:'list',supported_reasoning_levels:[{effort:'high'}]}]})},{stdout:'{"type":"item.completed","item":{"type":"agent_message","text":"OK"}}'}];
+    expect(await chatSubscription({...DEFAULT_SETTINGS,model:'gpt-deep',reasoningEffort:'high'},'system','question')).toBe('OK');
+    expect(fake.calls[4].args).toContain('model_reasoning_effort="high"');expect(fake.calls[2].input).toBe('');expect(fake.calls[3].input).toBe('');
+  });
+  it('모델 미지정·잘못된 수준은 실행 전에 거부하고 미지원 모델·별칭 수준은 질문 전에 거부한다',async()=>{
+    await expect(chatSubscription({...DEFAULT_SETTINGS,model:'',reasoningEffort:'high'},'system','question')).rejects.toThrow('상세 모델');
+    await expect(chatSubscription({...DEFAULT_SETTINGS,reasoningEffort:'bad' as 'high'},'system','question')).rejects.toThrow('지원하지 않는 추론');expect(fake.calls).toHaveLength(0);
+    for(const model of ['claude-haiku-4-5-20251001','sonnet','unknown-model']){
+      fake.calls=[];fake.responses=[{stdout:'{"loggedIn":true,"authMethod":"claude.ai"}'},{stdout:'--safe-mode --tools --strict-mcp-config --no-session-persistence --disable-slash-commands --effort'}];
+      await expect(chatSubscription({...DEFAULT_SETTINGS,subscriptionProvider:'claude-code',model,reasoningEffort:'high'},'system','question')).rejects.toThrow('지원이 확인되지');expect(fake.calls).toHaveLength(2);expect(fake.calls.every(call=>!call.input)).toBe(true);
+    }
+  });
+  it('Claude 구버전 추론 플래그 누락은 질문 실행 전에 거부한다',async()=>{
+    fake.responses=[{stdout:'{"loggedIn":true,"authMethod":"claude.ai"}'},{stdout:'--safe-mode --tools --strict-mcp-config --no-session-persistence --disable-slash-commands'}];
+    await expect(chatSubscription({...DEFAULT_SETTINGS,subscriptionProvider:'claude-code',model:'claude-opus-5-5',reasoningEffort:'high'},'system','question')).rejects.toThrow('추론 수준 실행 옵션');expect(fake.calls).toHaveLength(2);
+  });
+  it('Codex의 누락된 모델·지원하지 않는 수준은 추론 요청 없이 거부한다',async()=>{
+    for(const model of ['gpt-light','unknown-model']){
+      fake.calls=[];fake.responses=[{stderr:'Logged in using ChatGPT'},{stdout:'--ignore-user-config --ignore-rules --ephemeral'},{stdout:'--bundled'},{stdout:JSON.stringify({models:[{slug:'gpt-light',visibility:'list',supported_reasoning_levels:[{effort:'low'}]}]})}];
+      await expect(chatSubscription({...DEFAULT_SETTINGS,model,reasoningEffort:'max'},'system','question')).rejects.toThrow('지원이 확인되지');expect(fake.calls).toHaveLength(4);expect(fake.calls.every(call=>!call.input)).toBe(true);
+    }
   });
   it('인증 실패·구버전·손상된 카탈로그는 추론이나 민감한 원문 노출 없이 거부한다',async()=>{
     fake.responses=[{stderr:'Logged in using an API key'}];await expect(subscriptionModels('codex')).rejects.toThrow('구독 로그인');expect(fake.calls).toHaveLength(1);

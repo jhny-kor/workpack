@@ -2,7 +2,8 @@ import {spawn} from 'node:child_process';
 import {existsSync,readFileSync,realpathSync,mkdtempSync,rmSync} from 'node:fs';
 import {homedir,tmpdir} from 'node:os';
 import path from 'node:path';
-import type {AppSettings,SubscriptionProvider,SubscriptionStatus} from '../../shared/contracts';
+import type {AppSettings,ReasoningEffort,SubscriptionModelCatalog,SubscriptionModelOption,SubscriptionProvider,SubscriptionStatus} from '../../shared/contracts';
+import {CLAUDE_SUBSCRIPTION_MODELS} from '../../shared/subscription-models';
 
 interface Executable {command:string;prefix:string[];node:boolean;}
 interface Result {stdout:string;stderr:string;code:number|null;}
@@ -111,12 +112,18 @@ export async function loginSubscription(provider:SubscriptionProvider,signal?:Ab
 }
 
 /** Catalog choices are not proof that this subscription can run a model. */
-export async function subscriptionModels(provider:SubscriptionProvider,signal?:AbortSignal):Promise<{models:string[];source:'cli-catalog'|'official-aliases';message:string}>{
+export async function subscriptionModels(provider:SubscriptionProvider,signal?:AbortSignal):Promise<SubscriptionModelCatalog>{
   validProvider(provider);
   const status=await subscriptionStatus(provider,signal);
   if(!status.authenticated)throw new Error(status.message);
-  if(provider==='claude-code')return {models:['sonnet','opus','haiku','fable','best'],source:'official-aliases',message:'Claude Code 공식 모델 별칭입니다. 설치 버전·계정·조직 정책별 사용 가능 여부는 응답 검사로 확인하세요. Fable·Best는 추가 크레딧을 사용할 수 있습니다. 별칭·자동 대체에 따라 실제 모델 버전은 달라질 수 있으며 기본값은 모델을 지정하지 않고 실행합니다.'};
+  if(provider==='claude-code')return {models:CLAUDE_SUBSCRIPTION_MODELS.map(model=>model.id),options:CLAUDE_SUBSCRIPTION_MODELS.map(model=>({...model,effortLevels:[...model.effortLevels]})),source:'official-models',message:'Claude 공식 상세 모델과 자동 버전 별칭입니다. Opus 5.5는 CLI v2.1.280 이상, Sonnet 5.5는 v2.1.284 이상이 필요합니다. 계정·조직별 사용 가능 여부는 응답 검사로 확인하세요. Fable·Best는 추가 크레딧을 사용할 수 있습니다. 별칭·조직 정책·자동 대체에 따라 실제 모델이 달라질 수 있습니다. 추론 수준은 지원이 확인된 상세 모델에서 선택하세요.'};
   const exe=locate(provider)!;
+  return codexModels(exe,signal);
+}
+
+const reasoningLevels:ReasoningEffort[]=['none','minimal','low','medium','high','xhigh','max','ultra'];
+function reasoningLevel(value:unknown):value is ReasoningEffort{return typeof value==='string'&&reasoningLevels.includes(value as ReasoningEffort);}
+async function codexModels(exe:Executable,signal?:AbortSignal):Promise<SubscriptionModelCatalog>{
   return isolated(async cwd=>{
     const help=await run(exe,['debug','models','--help'],cwd,'',15000,signal);
     if(help.code!==0||!help.stdout.includes('--bundled'))throw new Error('모델 목록 조회를 지원하는 최신 Codex가 필요합니다. 기본 모델로 연결 검사는 가능합니다.');
@@ -125,13 +132,19 @@ export async function subscriptionModels(provider:SubscriptionProvider,signal?:A
     try{
       const catalog=JSON.parse(result.stdout) as {models?:unknown};
       if(!Array.isArray(catalog.models))throw new Error();
-      const models=[...new Set(catalog.models.flatMap(entry=>{
-        if(!entry||typeof entry!=='object')return [];
-        const item=entry as {slug?:unknown;visibility?:unknown};
-        return item.visibility==='list'&&typeof item.slug==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$/.test(item.slug)?[item.slug]:[];
-      }))];
-      if(!models.length)throw new Error();
-      return {models,source:'cli-catalog',message:'설치된 Codex의 모델 목록입니다. 캐시·동봉 목록일 수 있으며 계정 사용 권한을 보장하지 않습니다. 선택한 모델의 응답 검사로 확인하세요.'};
+      const options:SubscriptionModelOption[]=[];
+      for(const entry of catalog.models){
+        if(!entry||typeof entry!=='object')continue;
+        const item=entry as {slug?:unknown;visibility?:unknown;display_name?:unknown;default_reasoning_level?:unknown;supported_reasoning_levels?:unknown};
+        if(item.visibility!=='list'||typeof item.slug!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$/.test(item.slug)||options.some(option=>option.id===item.slug))continue;
+        const effortLevels=[...new Set(Array.isArray(item.supported_reasoning_levels)?item.supported_reasoning_levels.flatMap(level=>{
+          const effort=level&&typeof level==='object'?(level as {effort?:unknown}).effort:undefined;
+          return reasoningLevel(effort)?[effort]:[];
+        }):[])];
+        options.push({id:item.slug,label:typeof item.display_name==='string'&&item.display_name.trim()?item.display_name:item.slug,effortLevels,...(reasoningLevel(item.default_reasoning_level)&&effortLevels.includes(item.default_reasoning_level)?{defaultEffort:item.default_reasoning_level}:{})});
+      }
+      if(!options.length)throw new Error();
+      return {models:options.map(option=>option.id),options,source:'cli-catalog',message:'설치된 Codex의 모델별 추론 수준입니다. 캐시·동봉 목록일 수 있으며 계정 사용 권한을 보장하지 않습니다. 선택한 모델의 응답 검사로 확인하세요.'};
     }catch{throw new Error('Codex 모델 목록 형식이 올바르지 않습니다.');}
   });
 }
@@ -140,6 +153,9 @@ export async function chatSubscription(settings:AppSettings,system:string,user:s
   const provider=validProvider(settings.subscriptionProvider??'codex');
   const model=settings.model.trim();
   if(model&&!/^[a-zA-Z0-9][a-zA-Z0-9._:/[\]-]*$/.test(model))throw new Error('구독 모델 ID에는 영문·숫자와 모델 구분 문자만 입력하세요.');
+  const effort=settings.reasoningEffort;
+  if(effort!==undefined&&!reasoningLevel(effort))throw new Error('지원하지 않는 추론 수준입니다.');
+  if(effort&&!model)throw new Error('추론 수준을 선택하려면 상세 모델을 먼저 선택하세요.');
   const status=await subscriptionStatus(provider,signal);
   if(!status.authenticated)throw new Error(status.message);
   const exe=locate(provider)!;
@@ -148,11 +164,17 @@ export async function chatSubscription(settings:AppSettings,system:string,user:s
     const capabilities=help.stdout+help.stderr;
     const required=provider==='codex'?['--ignore-user-config','--ignore-rules','--ephemeral']:['--safe-mode','--tools','--strict-mcp-config','--no-session-persistence','--disable-slash-commands'];
     if(help.code!==0||required.some(flag=>!capabilities.includes(flag)))throw new Error(`${names[provider]}를 최신 버전으로 업데이트하세요. 안전한 구독 실행 옵션이 필요합니다.`);
+    if(effort){
+      if(provider==='claude-code'&&!capabilities.includes('--effort'))throw new Error('Claude Code를 최신 버전으로 업데이트하세요. 추론 수준 실행 옵션이 필요합니다.');
+      const options=provider==='claude-code'?CLAUDE_SUBSCRIPTION_MODELS:(await codexModels(exe,signal)).options;
+      if(!options.find(option=>option.id===model)?.effortLevels.includes(effort))throw new Error('선택한 모델에서 지원이 확인되지 않은 추론 수준입니다. 모델 목록을 새로 조회하거나 기본 수준을 선택하세요.');
+    }
     const prompt=`${system}\n\n아래 사용자 질문과 제공된 근거만 사용하여 답변하세요. 도구를 사용하거나 파일을 읽지 마세요.\n\n${user}`;
     const args=provider==='codex'
       ?['exec','--ignore-user-config','--ignore-rules','--ephemeral','--skip-git-repo-check','--sandbox','read-only','--json','--color','never',...['shell_tool','unified_exec','hooks','plugins','apps','browser_use','computer_use','image_generation','multi_agent','memories','code_mode'].flatMap(feature=>['--disable',feature]),'-c','tools.view_image=false','-c','web_search="disabled"','-c','model_provider="openai"','-']
       :['--print','--safe-mode','--tools','','--strict-mcp-config','--mcp-config','{"mcpServers":{}}','--disable-slash-commands','--no-session-persistence','--output-format','json'];
     if(model){if(provider==='codex')args.splice(args.length-1,0,'--model',model);else args.push('--model',model);}
+    if(effort){if(provider==='codex')args.splice(args.length-1,0,'-c',`model_reasoning_effort="${effort}"`);else args.push('--effort',effort);}
     const result=await run(exe,args,cwd,prompt,180000,signal);
     if(result.code!==0)throw new Error('구독 AI 요청이 실패했습니다. 로그인·구독 사용량·네트워크를 확인하세요.');
     if(provider==='claude-code'){

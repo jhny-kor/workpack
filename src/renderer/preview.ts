@@ -3,6 +3,7 @@ import type {
 } from '../shared/contracts';
 import { SCENARIO_TEMPLATES } from '../shared/templates';
 import { apiBaseUrl, apiProvider } from '../shared/ai-providers';
+import { CLAUDE_SUBSCRIPTION_MODELS } from '../shared/subscription-models';
 
 /** 브라우저 미리보기 전용 예시 어댑터. 모든 값은 소스 내 합성 데이터이며 메모리에만 존재합니다. */
 const PV = '[디자인 미리보기 · 예시 데이터]';
@@ -106,7 +107,7 @@ export function createPreviewApi(): WorkPackApi {
   return {
     async subscriptionStatus(provider) { await wait(); return { provider,installed:false,authenticated:false,message:`${PV} 실제 CLI 설치·로그인 상태를 검사하지 않았습니다.` }; },
     async loginSubscription(provider) { await wait(); return { provider,installed:false,authenticated:false,message:`${PV} 실제 로그인은 실행하지 않았습니다. 데스크톱 앱에서 공식 CLI로 로그인하세요.` }; },
-    async subscriptionModels(provider) { await operation('settings','connection'); return {models:[provider==='codex'?'preview-codex-model':'preview-claude-subscription-model'],source:provider==='codex'?'cli-catalog':'official-aliases',message:`${PV} 합성 목록이며 실제 계정의 사용 가능 여부는 확인하지 않았습니다.`}; },
+    async subscriptionModels(provider) { await operation('settings','connection'); const options=provider==='codex'?[{id:'preview-codex-model',label:'Codex 예시 모델',effortLevels:['low','medium','high','xhigh'] as const,defaultEffort:'medium' as const}]:CLAUDE_SUBSCRIPTION_MODELS; return {models:options.map(option=>option.id),options:options.map(option=>({...option,effortLevels:[...option.effortLevels]})),source:provider==='codex'?'cli-catalog':'official-models',message:`${PV} 합성 목록이며 실제 계정의 사용 가능 여부는 확인하지 않았습니다.`}; },
     async bootstrap(): Promise<Bootstrap> {
       await wait(150);
       return {
