@@ -4,6 +4,26 @@ import {readFileSync} from 'node:fs';
 import type {AppSettings} from '../../shared/contracts';
 import {apiBaseUrl,apiProvider,subscriptionMode} from '../../shared/ai-providers';
 export class ApiError extends Error {constructor(message:string,readonly status:number,readonly code?:string){super(message);}}
+function optionalHeader(value:unknown,label:string){
+  if(value===undefined||value==='')return undefined;
+  if(typeof value!=='string'||/[^\x21-\x7e]/.test(value))throw new Error(`${label} 형식이 올바르지 않습니다. 공백 없는 영문·숫자 ID를 입력하세요.`);
+  return value;
+}
+const ERROR_CODES=new Set(['unsupported_model','model_not_found','unsupported_endpoint','invalid_api_key','authentication_error','API_KEY_INVALID','UNAUTHENTICATED','permission_error','permission_denied','PERMISSION_DENIED','insufficient_quota','billing_hard_limit_reached','billing_not_active','credit_balance_too_low','rate_limit_exceeded','rate_limit_error','RESOURCE_EXHAUSTED','NOT_FOUND','invalid_request_error','INVALID_ARGUMENT','request_too_large','overloaded_error']);
+function responseError(status:number,raw:string){
+  let codes:string[]=[];
+  try{const parsed=JSON.parse(raw),error=parsed?.error;codes=[error?.code,error?.type,error?.status,...(Array.isArray(error?.details)?error.details.map((detail:unknown)=>detail&&typeof detail==='object'?'reason' in detail?detail.reason:undefined:undefined):[])].filter((code):code is string=>typeof code==='string'&&ERROR_CODES.has(code));}catch{/* 응답 원문은 오류 메시지에 포함하지 않습니다. */}
+  const has=(...values:string[])=>values.some(value=>codes.includes(value));
+  const message=has('insufficient_quota','billing_hard_limit_reached','billing_not_active','credit_balance_too_low')||status===402?'AI API 잔액·결제 또는 사용 한도를 확인하세요.':
+    has('invalid_api_key','authentication_error','API_KEY_INVALID','UNAUTHENTICATED')||status===401?'API 키가 유효한지, 만료·폐기되지 않았는지 확인하세요.':
+    has('permission_error','permission_denied','PERMISSION_DENIED')||status===403?'API 키의 모델 사용 권한·조직·프로젝트 또는 워크스페이스 설정을 확인하세요.':
+    has('unsupported_model','model_not_found')?'채팅 모델 ID 또는 해당 모델의 사용 권한을 확인하세요.':
+    has('rate_limit_exceeded','rate_limit_error','RESOURCE_EXHAUSTED')||status===429?'AI API 요청 속도 또는 할당량 제한입니다. 사용량을 확인하고 잠시 후 다시 시도하세요.':
+    status===404||has('unsupported_endpoint','NOT_FOUND')?'AI API 경로 또는 모델 지원 여부를 확인하세요.':
+    status===400||status===413||has('invalid_request_error','INVALID_ARGUMENT','request_too_large')?'AI API 요청 설정 또는 입력 내용이 올바르지 않습니다. 모델·설정을 확인하세요.':
+    'AI API 요청이 실패했습니다.';
+  return new ApiError(message,status,codes[0]);
+}
 function apiUrl(settings:AppSettings,endpoint:string){
   let base:URL;try{base=new URL(apiBaseUrl(settings));}catch{throw new Error('AI API 주소가 올바르지 않습니다.');}
   if(!['https:','http:'].includes(base.protocol)||base.username||base.password||base.search||base.hash)throw new Error('HTTP(S) AI API 주소만 사용할 수 있습니다.');
@@ -17,8 +37,15 @@ function authorization(settings:AppSettings,key:string):Record<string,string>{
   if(provider!=='local'&&settings.allowExternalAi!==true)throw new Error('외부 AI 전송 안내에 동의한 후 연결하세요.');
   if(!key&&(provider!=='local'||settings.apiProvider===undefined))throw new Error('개인 API 키를 설정하세요.');
   if(key&&/[^\x21-\x7e]/.test(key))throw new Error('API 키 형식이 올바르지 않습니다.');
-  if(provider==='anthropic')return {'x-api-key':key,'anthropic-version':'2023-06-01'};
+  if(provider==='anthropic'){
+    const workspace=optionalHeader(settings.anthropicWorkspaceId,'워크스페이스 ID');
+    return {'x-api-key':key,'anthropic-version':'2023-06-01',...(workspace?{'anthropic-workspace-id':workspace}:{})};
+  }
   if(provider==='google')return {'x-goog-api-key':key};
+  if(provider==='openai'){
+    const organization=optionalHeader(settings.openaiOrganizationId,'조직 ID'),project=optionalHeader(settings.openaiProjectId,'프로젝트 ID');
+    return {Authorization:`Bearer ${key}`,...(organization?{'OpenAI-Organization':organization}:{}),...(project?{'OpenAI-Project':project}:{})};
+  }
   return key?{Authorization:`Bearer ${key}`} : {};
 }
 async function request(settings:AppSettings,key:string,endpoint:string,body?:unknown,signal?:AbortSignal,query?:Record<string,string>):Promise<unknown>{
@@ -29,7 +56,7 @@ async function request(settings:AppSettings,key:string,endpoint:string,body?:unk
   return new Promise((resolve,reject)=>{
     const req=(u.protocol==='https:'?https:http).request(u,{method:text?'POST':'GET',signal,headers:{...headers,...(text?{'Content-Type':'application/json','Content-Length':Buffer.byteLength(text)}:{})},...(ca?{ca}:{}),rejectUnauthorized:true},res=>{
       const buffers:Buffer[]=[];res.on('data',(b:Buffer)=>buffers.push(b));
-      res.on('end',()=>{if(!res.statusCode||res.statusCode>=300){let code:string|undefined;try{const parsed=JSON.parse(Buffer.concat(buffers).toString()),candidate=parsed?.error?.code;if(['unsupported_model','model_not_found','unsupported_endpoint'].includes(candidate))code=candidate;}catch{/* 서버 오류 본문과 비밀값은 반환하거나 기록하지 않습니다. */}reject(new ApiError(res.statusCode===401||res.statusCode===403?'API 키 또는 모델 사용 권한을 확인하세요.':res.statusCode===404?'AI API 경로 또는 모델 지원 여부를 확인하세요.':res.statusCode===429?'AI API 사용량 제한입니다. 잠시 후 다시 시도하세요.':'AI API 요청이 실패했습니다.',res.statusCode??0,code));return;}
+      res.on('end',()=>{if(!res.statusCode||res.statusCode>=300){reject(responseError(res.statusCode??0,Buffer.concat(buffers).toString()));return;}
         try{const parsed:unknown=JSON.parse(Buffer.concat(buffers).toString());if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw new Error();resolve(parsed);}catch{reject(new Error('AI API 응답 형식이 올바르지 않습니다.'));}});res.on('error',()=>reject(new Error('AI API 응답을 읽지 못했습니다.')));
     });const timeout=setTimeout(()=>{req.destroy();reject(new Error('AI API 응답 시간이 초과되었습니다.'));},60000);req.on('close',()=>clearTimeout(timeout));req.on('error',()=>reject(new Error(signal?.aborted?'작업을 취소했습니다.':'AI API에 연결하지 못했습니다. 주소·네트워크·회사 인증서를 확인하세요.')));if(text)req.write(text);req.end();
   });
@@ -66,7 +93,9 @@ export async function chat(settings:AppSettings,key:string,system:string,user:st
     }
     default:{
       const local=apiProvider(settings)==='local';
-      const r=await request(settings,key,'chat/completions',{model,messages:[{role:'system',content:system},{role:'user',content:user}],...(local?{temperature:0.1,max_tokens:1800}:{max_completion_tokens:1800})},signal) as {choices?:{message?:{content?:string}}[]};result=r.choices?.[0]?.message?.content;
+      // Unknown or older model families retain their existing system role.
+      const instructionRole=!local&&/^(?:o1(?:$|-\d)|o[34](?:-|$)|gpt-[56](?:[.-]|$))/.test(model)?'developer':'system';
+      const r=await request(settings,key,'chat/completions',{model,messages:[{role:instructionRole,content:system},{role:'user',content:user}],...(local?{temperature:0.1,max_tokens:1800}:{max_completion_tokens:1800})},signal) as {choices?:{message?:{content?:string}}[]};result=r.choices?.[0]?.message?.content;
     }
   }
   if(typeof result!=='string'||!result.trim())throw new Error('선택한 AI 모델이 답변을 반환하지 않았습니다.');return result;

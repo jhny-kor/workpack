@@ -353,6 +353,7 @@ export function Settings() {
   const s = c.settings;
   const [draft, setDraft] = useState<Draft>(() => ({
     connectionMode:s?.connectionMode??'api',apiProvider:s?.apiProvider??'local',subscriptionProvider:s?.subscriptionProvider??'codex',allowExternalAi:s?.allowExternalAi??false,
+    openaiOrganizationId:s?.openaiOrganizationId??'',openaiProjectId:s?.openaiProjectId??'',anthropicWorkspaceId:s?.anthropicWorkspaceId??'',
     baseUrl: s?.baseUrl ?? '', model: s?.model ?? '', embeddingProvider: s?.embeddingProvider ?? 'local', embeddingModel: s?.embeddingModel ?? '',
     embeddingBaseUrl: s?.embeddingBaseUrl ?? '', caPath: s?.caPath ?? '', setupComplete: true, apiKey: '',
   }));

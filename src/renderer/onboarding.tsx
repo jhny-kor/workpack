@@ -71,6 +71,7 @@ export function Onboarding({ onDone, initialStep=1 }: { onDone: (d: WorkDetail |
   const [step, setStep] = useState(initialStep);
   const [draft, setDraft] = useState<Draft>(() => ({
     connectionMode:s?.connectionMode??'api',apiProvider:s?.apiProvider??'local',subscriptionProvider:s?.subscriptionProvider??'codex',allowExternalAi:s?.allowExternalAi??false,
+    openaiOrganizationId:s?.openaiOrganizationId??'',openaiProjectId:s?.openaiProjectId??'',anthropicWorkspaceId:s?.anthropicWorkspaceId??'',
     baseUrl: s?.baseUrl ?? '', model: s?.model ?? '', embeddingProvider: s?.embeddingProvider ?? 'local', embeddingModel: s?.embeddingModel ?? '',
     embeddingBaseUrl: s?.embeddingBaseUrl ?? '', caPath: s?.caPath ?? '', setupComplete: s?.setupComplete ?? false, apiKey: '',
   }));
@@ -95,7 +96,7 @@ export function Onboarding({ onDone, initialStep=1 }: { onDone: (d: WorkDetail |
       void queueSave({ ...nonsecret, setupStep: step as 1|2|3|4 }).then(() => setDraftError(''), e => setDraftError(`설정 임시 저장 실패: ${errMsg(e)}`));
     }, 350);
     return () => clearTimeout(saveTimer.current);
-  }, [draft.baseUrl, draft.model, draft.embeddingProvider, draft.embeddingModel, draft.embeddingBaseUrl, draft.caPath, draft.setupComplete, draft.connectionMode, draft.apiProvider, draft.subscriptionProvider, draft.allowExternalAi, step]);
+  }, [draft.baseUrl, draft.model, draft.embeddingProvider, draft.embeddingModel, draft.embeddingBaseUrl, draft.caPath, draft.setupComplete, draft.connectionMode, draft.apiProvider, draft.subscriptionProvider, draft.allowExternalAi, draft.openaiOrganizationId, draft.openaiProjectId, draft.anthropicWorkspaceId, step]);
   const notReady = c.checks.filter((k) => !k.ready);
 
   const persist = async (next: number, complete = draft.setupComplete, includeKey = true): Promise<boolean> => {

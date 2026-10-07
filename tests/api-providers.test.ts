@@ -53,7 +53,7 @@ describe('회사별 API 모의 서버 연결',()=>{
   });
   it('회사별 오류 원문·키·업무 내용을 사용자 오류에 노출하지 않는다',async()=>{
     const {settings}=await mock('anthropic',{error:{message:'synthetic-provider-key 비밀 업무'}},400);
-    await expect(chat(settings,'synthetic-provider-key','시스템','질문')).rejects.toThrow('AI API 요청이 실패');try{await chat(settings,'synthetic-provider-key','시스템','질문');}catch(error){expect(String(error)).not.toContain('비밀 업무');expect(String(error)).not.toContain('synthetic-provider-key');}
+    await expect(chat(settings,'synthetic-provider-key','시스템','질문')).rejects.toThrow('AI API 요청 설정');try{await chat(settings,'synthetic-provider-key','시스템','질문');}catch(error){expect(String(error)).not.toContain('비밀 업무');expect(String(error)).not.toContain('synthetic-provider-key');}
   });
   it('구독과 외부 제공사는 내부 임베딩에 개인 채팅 키를 전달하지 않는다',async()=>{
     const {settings,received}=await mock('openai',{});
@@ -81,5 +81,52 @@ describe('회사별 API 모의 서버 연결',()=>{
     servers.push(server);await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const address=server.address();if(!address||typeof address==='string')throw new Error('모의 서버 주소 오류');
     expect(await listModels({...DEFAULT_SETTINGS,apiProvider:provider,allowExternalAi:true,baseUrl:`http://127.0.0.1:${address.port}/v1`},'synthetic-provider-key')).toEqual(['a','b']);
     expect(paths).toHaveLength(2);expect(paths[1]).toContain(provider==='google'?'pageToken=next+token':'after_id=a');expect(paths.join('')).not.toContain('synthetic-provider-key');
+  });
+  it('OpenAI 조직·프로젝트 ID는 공식 헤더에만 전달한다',async()=>{
+    const {settings,received}=await mock('openai',{data:[{id:'sample-model'}]});
+    settings.openaiOrganizationId='org-synthetic';settings.openaiProjectId='proj_synthetic';
+    await listModels(settings,'not-a-fixed-prefix-key');
+    expect(received.headers?.['openai-organization']).toBe('org-synthetic');expect(received.headers?.['openai-project']).toBe('proj_synthetic');
+    expect(received.body).toBeUndefined();expect(received.path).toBe('/v1/models');
+  });
+  it('Anthropic 다중 워크스페이스 ID를 공식 헤더로 전달한다',async()=>{
+    const {settings,received}=await mock('anthropic',{content:[{type:'text',text:'답변'}]});
+    settings.anthropicWorkspaceId='wrkspc_synthetic';await chat(settings,'not-a-fixed-prefix-key','시스템','질문');
+    expect(received.headers?.['anthropic-workspace-id']).toBe('wrkspc_synthetic');expect(JSON.stringify(received.body)).not.toContain('wrkspc_synthetic');
+  });
+  it.each(['openaiOrganizationId','openaiProjectId','anthropicWorkspaceId'] as const)('%s 헤더 주입·비ASCII 값은 송신 전에 거부한다',async field=>{
+    const {settings,received}=await mock(field==='anthropicWorkspaceId'?'anthropic':'openai',{});
+    for(const value of ['synthetic\r\nInjected: value','한글ID','with space'])await expect(listModels({...settings,[field]:value},'synthetic-provider-key')).rejects.toThrow('ID');
+    expect(received.path).toBeUndefined();
+  });
+  it('다른 제공사의 부가 ID는 전달하지 않는다',async()=>{
+    const {settings,received}=await mock('local',{choices:[{message:{content:'답변'}}]});
+    await chat({...settings,openaiOrganizationId:'org-synthetic',openaiProjectId:'proj_synthetic',anthropicWorkspaceId:'wrkspc_synthetic'},'','시스템','질문');
+    for(const header of ['openai-organization','openai-project','anthropic-workspace-id'])expect(received.headers?.[header]).toBeUndefined();
+  });
+  it.each([
+    [401,{code:'invalid_api_key'},'API 키가 유효'],
+    [403,{type:'permission_error'},'사용 권한'],
+    [429,{code:'insufficient_quota'},'잔액·결제'],
+    [429,{type:'rate_limit_error'},'요청 속도'],
+    [400,{status:'INVALID_ARGUMENT'},'요청 설정'],
+    [404,{code:'model_not_found'},'채팅 모델 ID'],
+    [400,{details:[{reason:'API_KEY_INVALID'}]},'API 키가 유효'],
+    [500,{code:'synthetic-secret-code'},'요청이 실패'],
+  ])('HTTP %s 오류를 원문 없이 구분한다',async(status,error,message)=>{
+    const {settings}=await mock('openai',{error:{...error,message:'synthetic-provider-key 비밀 업무'}},status as number);
+    try{await chat(settings,'synthetic-provider-key','시스템','질문');expect.fail('오류 응답을 성공으로 처리함');}catch(result){expect(String(result)).toContain(message);expect(String(result)).not.toContain('비밀 업무');expect(String(result)).not.toContain('synthetic-provider-key');expect((result as {code?:string}).code).not.toBe('synthetic-secret-code');}
+  });
+  it.each(['o1','o1-2024-12-17','o3-mini','o4-mini','gpt-5','gpt-5.1'])('%s OpenAI 모델은 developer 지시문을 사용한다',async model=>{
+    const {settings,received}=await mock('openai',{choices:[{message:{content:'답변'}}]});
+    await chat({...settings,model},'synthetic-provider-key','시스템','질문');expect(received.body.messages[0]).toEqual({role:'developer',content:'시스템'});
+  });
+  it.each(['gpt-4o','o1-preview','o1-mini','sample-model'])('%s 구형·알 수 없는 모델은 system 지시문을 보존한다',async model=>{
+    const {settings,received}=await mock('openai',{choices:[{message:{content:'답변'}}]});
+    await chat({...settings,model},'synthetic-provider-key','시스템','질문');expect(received.body.messages[0].role).toBe('system');
+  });
+  it('로컬의 OpenAI 모양 모델 ID는 기존 프로토콜을 보존한다',async()=>{
+    const {settings,received}=await mock('local',{choices:[{message:{content:'답변'}}]});
+    await chat({...settings,model:'gpt-5'},'','시스템','질문');expect(received.body.messages[0].role).toBe('system');expect(received.body.max_tokens).toBe(1800);expect(received.body.max_completion_tokens).toBeUndefined();
   });
 });

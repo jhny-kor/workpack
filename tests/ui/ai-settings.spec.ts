@@ -22,7 +22,7 @@ test('API 제공사별 필수 입력만 표시하고 예시는 실제 값이 아
   await expect(page.getByRole('button',{name:'연결 테스트',exact:true})).toBeEnabled();
   await page.getByRole('button',{name:'연결 테스트',exact:true}).click();
   await expect(page.getByText(/실제 AI에 연결하지 않았습니다/)).toBeVisible();
-  await providers.getByRole('button',{name:'Google',exact:true}).click();
+  await providers.getByRole('button',{name:'Google Gemini',exact:true}).click();
   await expect(page.getByLabel('API 키',{exact:true})).toHaveValue('');
   await expect(page.getByLabel('채팅 모델 ID',{exact:true})).toHaveAttribute('placeholder',/Gemini/);
   await expect(page.getByLabel('외부 AI로 질문과 선택한 문서 근거를 전송하는 데 동의합니다.')).not.toBeChecked();
@@ -45,6 +45,57 @@ test('구독 로그인은 비밀번호를 받지 않고 미리보기에서 인�
   await expect(page.getByText(/실제 CLI 설치·로그인 상태를 검사하지 않았습니다/).first()).toBeVisible();
   await expect(page.getByRole('button',{name:'로그인 상태 확인',exact:true})).toBeEnabled();
   await page.screenshot({path:'/tmp/workpack-subscription-settings.png',fullPage:true});
+});
+
+test('키 입력 후 모델 ID 없이 목록을 조회하고 회사별 선택 ID를 저장한다',async({page})=>{
+  const providers=page.getByRole('region',{name:'AI 제공사',exact:true});
+  await providers.getByRole('button',{name:'OpenAI',exact:true}).click();
+  const lookup=page.getByRole('button',{name:'모델 목록 조회',exact:true});
+  await expect(lookup).toBeDisabled();
+  await page.getByLabel('API 키',{exact:true}).fill('synthetic-key-without-provider-prefix');
+  await page.getByLabel('외부 AI로 질문과 선택한 문서 근거를 전송하는 데 동의합니다.').check();
+  await expect(page.getByLabel('채팅 모델 ID',{exact:true})).toHaveValue('');
+  await expect(lookup).toBeEnabled();
+  await expect(page.getByRole('button',{name:'연결 테스트',exact:true})).toBeDisabled();
+  await page.getByText('고급 설정 · API 주소 및 계정 ID',{exact:true}).click();
+  await page.getByLabel('조직 ID (선택)',{exact:true}).fill('org-synthetic');
+  await page.getByLabel('프로젝트 ID (선택)',{exact:true}).fill('proj_synthetic');
+  await lookup.click();
+  await expect(page.getByText(/미리보기: 예시 모델 목록입니다/)).toBeVisible();
+  await expect(page.locator('#model-list option')).toHaveAttribute('value','preview-openai-model');
+  await page.getByLabel('채팅 모델 ID',{exact:true}).fill('preview-openai-model');
+  await expect(page.locator('#model-list option')).toHaveCount(1);
+  await page.getByRole('button',{name:'설정 저장',exact:true}).click();
+  await expect(page.getByText('설정을 저장했습니다.',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'업무 홈',exact:true}).click();
+  await page.getByRole('button',{name:'설정',exact:true}).click();
+  await page.getByText('고급 설정 · API 주소 및 계정 ID',{exact:true}).click();
+  await expect(page.getByLabel('조직 ID (선택)',{exact:true})).toHaveValue('org-synthetic');
+  await expect(page.getByLabel('프로젝트 ID (선택)',{exact:true})).toHaveValue('proj_synthetic');
+  await providers.getByRole('button',{name:'Anthropic',exact:true}).click();
+  await expect(page.getByLabel('조직 ID (선택)',{exact:true})).toHaveCount(0);
+  await expect(page.getByLabel('워크스페이스 ID (선택)',{exact:true})).toHaveValue('');
+  await page.getByLabel('워크스페이스 ID (선택)',{exact:true}).fill('wrkspc_synthetic');
+  await page.getByRole('button',{name:'설정 저장',exact:true}).click();
+  await expect(page.getByText('설정을 저장했습니다.',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'업무 홈',exact:true}).click();
+  await page.getByRole('button',{name:'설정',exact:true}).click();
+  await page.getByText('고급 설정 · API 주소 및 계정 ID',{exact:true}).click();
+  await expect(page.getByLabel('워크스페이스 ID (선택)',{exact:true})).toHaveValue('wrkspc_synthetic');
+  await providers.getByRole('button',{name:'Google Gemini',exact:true}).click();
+  await expect(page.getByLabel('워크스페이스 ID (선택)',{exact:true})).toHaveCount(0);
+  await expect(page.getByText(/Google AI Studio에서 Gemini API 키/)).toBeVisible();
+});
+
+test('모델 목록 조회 취소 후 이전 제공사의 목록을 적용하지 않는다',async({page})=>{
+  await page.getByLabel('사내 API 주소',{exact:true}).fill('http://localhost:1234/v1');
+  await page.getByRole('button',{name:'모델 목록 조회',exact:true}).click();
+  await page.getByRole('button',{name:'작업 취소',exact:true}).click();
+  await expect(page.getByText(/연결 작업을 취소했습니다/)).toBeVisible();
+  await page.getByRole('region',{name:'AI 제공사',exact:true}).getByRole('button',{name:'OpenAI',exact:true}).click();
+  await expect(page.getByLabel('채팅 모델 ID',{exact:true})).toHaveValue('');
+  await expect(page.locator('#model-list option')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'모델 목록 조회',exact:true})).toBeDisabled();
 });
 
 test('작은 창에서 API 제공사와 로그인 선택 화면이 가로로 넘치지 않는다',async({page})=>{

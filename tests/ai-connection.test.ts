@@ -21,6 +21,20 @@ function fixture(){const root=mkdtempSync(join(tmpdir(),'workpack-ai-profile-'))
 function document(store:Store){const detail=store.createWork({title:'합성 업무',purpose:'검증',owner:'합성 담당자',cycle:'매월'}),id=randomUUID();detail.documents.push({id,name:'근거.txt',status:'ready',markdown:'정산 자료를 대조합니다.',createdAt:new Date().toISOString(),secretReviewRequired:false});store.saveWork(detail);store.replaceChunks(detail.work.id,id,[{id:randomUUID(),documentId:id,text:'정산 자료를 대조합니다.',location:'본문'}]);return detail.work.id;}
 afterEach(async()=>{vi.clearAllMocks();await Promise.all(servers.splice(0).map(server=>new Promise<void>(r=>{server.close(()=>r());server.closeAllConnections();})));for(const store of stores.splice(0))store.close();for(const root of roots.splice(0))rmSync(root,{recursive:true,force:true});});
 describe('제공사별 개인 키와 실제 서비스 분기',()=>{
+  it('모델을 입력하지 않아도 목록을 조회하고 응답 생성 확인 상태는 바꾸지 않는다',async()=>{
+    const {store,service}=fixture();const requests:string[]=[];
+    const server=createServer((req,res)=>{requests.push(req.url??'');res.end(JSON.stringify({data:[{id:'synthetic-chat-model'}]}));});servers.push(server);await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const address=server.address();if(!address||typeof address==='string')throw new Error();
+    const input:AppSettings={...DEFAULT_SETTINGS,apiProvider:'local',baseUrl:`http://127.0.0.1:${address.port}/v1`,model:''};
+    await service.saveSettings(input);expect(await service.getModels(input)).toEqual({models:['synthetic-chat-model']});expect(requests).toEqual(['/v1/models']);expect((await service.bootstrap()).settings.connectionCheck?.state).toBe('unverified');expect(store.getSettings().model).toBe('');
+    await expect(service.getModels({...input,apiProvider:'openai',allowExternalAi:false,apiKey:'synthetic-key'})).rejects.toThrow('동의');expect(requests).toHaveLength(1);
+  });
+  it('선택 ID를 보존하고 ID 변경은 이전 연결 확인을 무효화하며 제어 문자는 거부한다',async()=>{
+    const {store,service}=fixture();const input:AppSettings={...DEFAULT_SETTINGS,apiProvider:'openai',model:'synthetic',allowExternalAi:true,openaiOrganizationId:'org_synthetic',openaiProjectId:'proj_synthetic'};
+    await service.saveSettings(input);expect(store.getSettings()).toMatchObject({openaiOrganizationId:'org_synthetic',openaiProjectId:'proj_synthetic'});
+    const subscription={...input,connectionMode:'subscription' as const,subscriptionProvider:'codex' as const};await service.saveSettings(subscription);await service.testConnection(subscription);expect((await service.bootstrap()).settings.connectionCheck?.state).toBe('verified');
+    await service.saveSettings({...subscription,openaiProjectId:'proj_changed'});expect((await service.bootstrap()).settings.connectionCheck?.state).toBe('unverified');
+    await expect(service.saveSettings({...input,anthropicWorkspaceId:'bad\r\nheader'})).rejects.toThrow('제어');
+  });
   it('제공사·서버 주소별 키를 암호화 보존하고 다른 대상으로 재사용하지 않는다',()=>{
     const {store,root}=fixture();
     const local={...DEFAULT_SETTINGS,apiProvider:'local' as const,baseUrl:'https://internal.example/v1'};

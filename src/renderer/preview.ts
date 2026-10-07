@@ -124,6 +124,11 @@ export function createPreviewApi(): WorkPackApi {
       settings = { ...rest, hasApiKey: !!apiKey || settings.hasApiKey && apiProvider(settings)===apiProvider(rest) && apiBaseUrl(settings)===apiBaseUrl(rest) }; // 키 값은 보관하지 않음
       return clone(settings);
     },
+    async getModels(input) {
+      await operation('settings', 'connection');
+      const example = apiProvider(input)==='google'?'preview-gemini-model':apiProvider(input)==='anthropic'?'preview-claude-model':apiProvider(input)==='openai'?'preview-openai-model':'preview-local-model';
+      return {models:[example]}; // 합성 목록만 제공하며 실제 API에 요청하지 않음
+    },
     async testConnection() {
       await operation('settings', 'connection');
       return { ok: false, message: `${PV} 실제 AI에 연결하지 않았습니다. 연결 성공 여부는 Electron 앱에서만 확인할 수 있습니다.`, models: [] };

@@ -21,7 +21,7 @@ describe('OpenAI 호환 사내 API 경계',()=>{
   });
   it('인증 실패 응답의 원문과 비밀값을 오류에 포함하지 않는다',async()=>{
     const settings=await mockApi((_req,res)=>{res.statusCode=401;res.end('synthetic-test-key');});
-    await expect(requestApi(settings,'synthetic-test-key','models')).rejects.toThrow('API 키 또는 모델 사용 권한');
+    await expect(requestApi(settings,'synthetic-test-key','models')).rejects.toThrow('API 키가 유효한지');
   });
   it('리디렉션을 따라가 개인 키를 다른 서버에 보내지 않는다',async()=>{
     let called=false;const other=await mockApi((_req,res)=>{called=true;res.end('{}');});
