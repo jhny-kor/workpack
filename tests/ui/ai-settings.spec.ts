@@ -198,6 +198,29 @@ for (const provider of ['Codex','Claude Code']) test(`${provider} 구독 모델 
   expect(errors).toEqual([]);
 });
 
+for (const mode of ['구독','API']) test(`${mode} 연결 테스트 중 로딩 원을 하나만 표시한다`,async({page})=>{
+  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
+  if(mode==='구독'){
+    await page.getByRole('tab',{name:'구독 로그인',exact:true}).click();
+    await page.getByLabel('외부 AI로 질문과 선택한 문서 근거를 전송하는 데 동의합니다.').check();
+  }else{
+    await page.getByLabel('사내 API 주소',{exact:true}).fill('http://127.0.0.1:1234/v1');
+    await page.getByLabel('채팅 모델 ID',{exact:true}).fill('synthetic-local');
+  }
+  await page.getByRole('button',{name:'연결 테스트',exact:true}).click();
+  const button=page.getByRole('button',{name:'테스트 중…',exact:true});
+  const form=page.getByRole('region',{name:'AI 연결 설정',exact:true});
+  await expect(button).toBeDisabled();
+  await expect(form.locator('svg.spin')).toHaveCount(1);
+  await expect(button).toBeVisible();
+  await expect(button.locator('svg.spin')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'작업 취소',exact:true})).toBeVisible();
+  await page.screenshot({path:`/tmp/workpack-connection-loading-${mode==='구독'?'subscription':'api'}.png`,fullPage:true});
+  await expect(page.getByText(/실제 AI에 연결하지 않았습니다/)).toBeVisible();
+  await expect(form.locator('svg.spin')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('구독 모델 조회 취소 후 이전 목록을 다시 적용하지 않는다',async({page})=>{
   await page.getByRole('tab',{name:'구독 로그인',exact:true}).click();
   await page.getByLabel('외부 AI로 질문과 선택한 문서 근거를 전송하는 데 동의합니다.').check();

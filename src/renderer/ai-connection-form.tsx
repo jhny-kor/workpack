@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import { CircleCheck, Eye, EyeOff, LoaderCircle, Building2, ChevronRight, RefreshCw } from 'lucide-react';
+import { CircleCheck, Eye, EyeOff, Building2, ChevronRight, RefreshCw } from 'lucide-react';
 import openaiIcon from './assets/providers/openai.png';
 import anthropicIcon from './assets/providers/anthropic.png';
 import googleIcon from './assets/providers/google.ico';
@@ -109,7 +109,7 @@ export function AiConnectionForm({ draft, setDraft, hasKey }: { draft: Draft; se
       </section>
     </div>}
     {external && <label className="ai-consent"><input type="checkbox" checked={draft.allowExternalAi===true} disabled={blocked} onChange={event=>set('allowExternalAi',event.target.checked)}/><span><b>외부 AI로 질문과 선택한 문서 근거를 전송하는 데 동의합니다.</b><small>업무 자료의 반출 정책을 확인하세요. 다른 제공사로 자동 전환하지 않습니다.</small></span></label>}
-    <div className="ai-test-bar"><span className="sub">연결 테스트는 실제 답변 생성을 확인합니다. 검색용 임베딩은 별도로 설정합니다.</span><button type="button" className="btn pri" onClick={test} disabled={blocked||(external&&!draft.allowExternalAi)||(!subscription&&(!draft.model.trim()||!apiReady))}><Busy on={state==='run'}>{state==='run'?<LoaderCircle size={16} className="spin" aria-hidden="true"/>:state==='ok'?<CircleCheck size={16} aria-hidden="true"/>:null}{state==='run'?'테스트 중…':state==='fail'?'다시 시도':'연결 테스트'}</Busy></button></div>
+    <div className="ai-test-bar"><span className="sub">연결 테스트는 실제 답변 생성을 확인합니다. 검색용 임베딩은 별도로 설정합니다.</span><button type="button" className="btn pri" onClick={test} disabled={blocked||(external&&!draft.allowExternalAi)||(!subscription&&(!draft.model.trim()||!apiReady))}>{state==='ok'&&<CircleCheck size={16} aria-hidden="true"/>}{state==='run'?'테스트 중…':state==='fail'?'다시 시도':'연결 테스트'}</button></div>
     <OperationStatus workId="settings" active={state==='run'||modelState==='run'||loginBusy!==null} onCancel={()=>{generation.current++;modelGeneration.current++;loginGeneration.current++;setLoginBusy(null);setModelState('idle');setState('fail');setMessage('연결 작업을 취소했습니다. 다시 시도할 수 있습니다.');}}/>
     {message && <Note tone={state==='ok'?'ok':state==='fail'?'fail':'info'}>{message}</Note>}
   </section>;
