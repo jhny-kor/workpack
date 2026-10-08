@@ -20,11 +20,12 @@ function crtFiles(){
 }
 module.exports={
   // 물리 워커의 외부 require와 네이티브 DLL/WASM 경로를 동일한 unpacked 트리에 둡니다.
-  packagerConfig:{asar:{unpackDir:'{dist,node_modules}'},name:'WorkPack',executableName:'WorkPack',icon:path.join(__dirname,'assets/icons/workpack'),electronZipDir:path.join(__dirname,'out/build-cache/electron-zips'),extraResource:['resources/models','out/release-resources'],
+  packagerConfig:{asar:{unpackDir:'{dist,node_modules}'},name:'WorkPack',executableName:'WorkPack',appBundleId:'com.jhnykor.workpack',icon:path.join(__dirname,'assets/icons/workpack'),electronZipDir:path.join(__dirname,'out/build-cache/electron-zips'),extraResource:['resources/models','out/release-resources'],
     ignore:[/^\/out(?:\/|$)/,/^\/src(?:\/|$)/,/^\/tests(?:\/|$)/,/^\/docs(?:\/|$)/,/^\/assets(?:\/|$)/,/^\/scripts(?:\/|$)/,/^\/resources(?:\/|$)/,/^\/node_modules\/\.cache/,/^\/\.(?:local-data|omx|omc|git)(?:\/|$)/,/^\/(?:test-results|playwright-report)(?:\/|$)/,/^\/\.document-tests-/,/\.(?:workpack|partial|log)$/i]},
   makers:[{name:'@electron-forge/maker-squirrel',config:{name:'WorkPack',description:'업무 인수인계 프로그램',authors:require('./package.json').author,setupIcon:path.join(__dirname,'assets/icons/workpack.ico'),noMsi:true,noDelta:true}},{name:'@electron-forge/maker-zip',platforms:['darwin','win32']}],
   hooks:{
     prePackage:async(_config,platform,arch)=>{
+      if(platform==='darwin'&&(process.platform!=='darwin'||arch!==process.arch))throw new Error('Mac 배포본은 대상 CPU와 같은 Mac에서 네이티브 구성요소를 설치한 뒤 빌드하세요.');
       if(platform==='win32'&&(process.platform!=='win32'||process.arch!=='x64'||arch!=='x64'))throw new Error('Windows x64 설치 파일은 Windows x64에서 npm ci 후 빌드해야 합니다.');
       const preparationArgs=process.env.WORKPACK_BUILD_OFFLINE==='1'?['--offline']:[];
       run('scripts/ensure-build-runtime.ts',preparationArgs);
@@ -34,6 +35,24 @@ module.exports={
     },
     packageAfterExtract:async(_config,buildPath,_electronVersion,platform)=>{if(platform==='win32')for(const source of crtFiles())fs.copyFileSync(source,path.join(buildPath,path.basename(source)));},
     postPackage:async(_config,result)=>{
+      if(result.platform==='darwin'){
+        for(const output of result.outputPaths){
+          const application=path.join(output,'WorkPack.app');
+          // 로컬 검증용 ad-hoc 서명입니다. Developer ID 서명·공증 완료를 뜻하지 않습니다.
+          for(const args of [['--force','--deep','--sign','-',application],['--verify','--deep','--strict',application]]){
+            const signed=spawnSync('/usr/bin/codesign',args,{stdio:'inherit',timeout:240000});
+            if(signed.status!==0)throw new Error('Mac 앱 로컬 서명 또는 무결성 검증에 실패했습니다.');
+          }
+          const resources=path.join(application,'Contents','Resources');
+          run('scripts/verify-bundle.ts',['--root',path.join(resources,'models'),'--licenses-root',path.join(resources,'release-resources'),'--release']);
+          const smoke=spawnSync(path.join(application,'Contents','MacOS','WorkPack'),[path.join(__dirname,'scripts/windows-runtime.cjs'),application],{cwd:output,env:{...process.env,ELECTRON_RUN_AS_NODE:'1'},encoding:'utf8',timeout:240000});
+          if(smoke.status!==0)throw new Error('Mac 동봉 런타임 검증에 실패했습니다.');
+          const report=JSON.parse(smoke.stdout.trim().split(/\r?\n/).at(-1));
+          if(report.ok!==true||report.platform!=='darwin'||report.arch!==result.arch)throw new Error('Mac 동봉 런타임 CPU 검증 결과가 잘못되었습니다.');
+          fs.writeFileSync(path.join(output,'런타임검증.json'),JSON.stringify(report,null,2));console.log(smoke.stdout);
+        }
+        return;
+      }
       if(result.platform!=='win32')return;
       for(const output of result.outputPaths){
         const resources=path.join(output,'resources'),unpacked=path.join(resources,'app.asar.unpacked');

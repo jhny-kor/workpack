@@ -9,7 +9,7 @@ const { Worker } = require('node:worker_threads');
 async function main() {
   const root = process.argv[2];
   if (!root || !path.isAbsolute(root)) throw new Error('검증할 앱 폴더의 절대경로가 필요합니다.');
-  const resources = path.join(root, 'resources');
+  const resources = process.platform === 'darwin' ? path.join(root, 'Contents', 'Resources') : path.join(root, 'resources');
   const application = path.join(resources, 'app.asar.unpacked');
   const requireApp = createRequire(path.join(application, 'runtime-probe.cjs'));
   // 외부 npm/Python/DB 서버 없이, 설치물에 동봉된 Electron의 Node에서 검사합니다.

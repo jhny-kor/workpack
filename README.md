@@ -203,6 +203,7 @@ npm start
 |---|---|
 | `npm start` | 실제 앱. 파일 처리·DB·모델·사내 연결 사용 |
 | `npm run demo` | 기존 업무 DB와 분리된 실제 구독 연결 데모. 공식 CLI 로그인·구독 모델 조회·선택 모델의 실제 응답 검사 |
+| `npm run make:macos` | 현재 Mac CPU용 `.app`·ZIP 생성 및 동봉 런타임 검사. [Mac 설치·빌드 안내](docs/Mac설치와빌드.md) |
 | `npm run dev` | `http://127.0.0.1:5173/`의 합성 디자인 미리보기. 실제 업무 처리 아님 |
 | `npm run typecheck` / `npm run lint` / `npm test` | 타입·정적 규칙·자동 시험 |
 | `npm run test:ui` | Playwright 화면 흐름 시험. 개발 PC에 해당 브라우저 실행 환경 필요 |

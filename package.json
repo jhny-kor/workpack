@@ -27,6 +27,7 @@
     "lint": "eslint src scripts tests",
     "package": "npm run build && electron-forge package",
     "make:windows": "tsx scripts/windows-build.ts",
+    "make:macos": "npm run build && electron-forge make --platform=darwin",
     "prepare:models": "node --use-system-ca node_modules/tsx/dist/cli.mjs scripts/prepare-models.ts",
     "ensure:models": "tsx scripts/ensure-models.ts",
     "ensure:build": "node --use-system-ca node_modules/tsx/dist/cli.mjs scripts/ensure-build-runtime.ts",
