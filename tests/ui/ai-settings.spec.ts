@@ -181,6 +181,23 @@ test('구독 모델과 추론 수준을 저장하고 재조회까지 저장된 �
   await expect(page.getByLabel('추론 수준',{exact:true})).toHaveValue('');
 });
 
+for (const provider of ['Codex','Claude Code']) test(`${provider} 구독 모델 조회 중 로딩 원은 하나만 표시한다`,async({page})=>{
+  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
+  await page.getByRole('tab',{name:'구독 로그인',exact:true}).click();
+  await page.getByRole('radio',{name:new RegExp(provider)}).check();
+  await page.getByLabel('외부 AI로 질문과 선택한 문서 근거를 전송하는 데 동의합니다.').check();
+  await page.getByRole('button',{name:'구독 모델 목록 조회',exact:true}).click();
+  const form=page.getByRole('region',{name:'AI 연결 설정',exact:true});
+  await expect(page.getByRole('button',{name:'구독 모델 목록 조회 중…',exact:true})).toBeDisabled();
+  await expect(form.locator('svg.spin')).toHaveCount(1);
+  await expect(page.getByRole('button',{name:'작업 취소',exact:true})).toBeVisible();
+  await page.screenshot({path:`/tmp/workpack-model-loading-${provider==='Codex'?'codex':'claude'}.png`,fullPage:true});
+  await expect(page.getByText(/합성 구독 모델 목록입니다/)).toBeVisible();
+  await expect(form.locator('svg.spin')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'구독 모델 목록 조회',exact:true})).toBeEnabled();
+  expect(errors).toEqual([]);
+});
+
 test('구독 모델 조회 취소 후 이전 목록을 다시 적용하지 않는다',async({page})=>{
   await page.getByRole('tab',{name:'구독 로그인',exact:true}).click();
   await page.getByLabel('외부 AI로 질문과 선택한 문서 근거를 전송하는 데 동의합니다.').check();
