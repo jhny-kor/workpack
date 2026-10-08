@@ -19,6 +19,7 @@ playwright-report/
 !.env.*.example
 .DS_Store
 .omx/
+.omc/
 coverage/
 *.sqlite
 *.sqlite-*
