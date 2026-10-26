@@ -7,6 +7,7 @@ import {createCipheriv,createHash,pbkdf2Sync} from 'node:crypto';
 import {deflateRawSync} from 'node:zlib';
 import { configureDocumentModelRoot, configureDocumentWorker, generateHwpx, parseDocument,DocumentParseError,classifyDocumentError } from '../src/main/documents/parser';
 import {embeddedImageDocx,textPptx} from './fixtures/documents';
+import packageInfo from '../package.json';
 
 let runtime: string;
 beforeAll(async () => {
@@ -29,7 +30,7 @@ describe('문서 워커', () => {
   it('갱신한 Kordoc으로 실제 PPTX 두 슬라이드를 파싱하고 슬라이드 출처를 보존한다', async () => {
     const result=await parseDocument(textPptx(),'업무.pptx');
     expect(result.markdown).toContain('인수인계 첫 슬라이드');expect(result.markdown).toContain('후임 검토 두 번째 슬라이드');
-    expect(result.parseInfo).toMatchObject({parser:'kordoc',version:'4.18.13',format:'pptx'});
+    expect(result.parseInfo).toMatchObject({parser:'kordoc',version:packageInfo.dependencies.kordoc,format:'pptx'});
     expect(result.chunks.some(chunk=>chunk.location.startsWith('슬라이드 1'))).toBe(true);
     expect(result.chunks.some(chunk=>chunk.location.startsWith('슬라이드 2'))).toBe(true);
   });
@@ -49,7 +50,7 @@ describe('문서 워커', () => {
     expect(result.markdown).toContain('회계팀');
     expect(result.chunks.some((chunk) => chunk.location.includes('섹션') && chunk.location.includes('쪽 번호 아님'))).toBe(true);
     expect(result.pages).toBeUndefined();
-    expect(result.parseInfo.version).toBe('4.18.13');
+    expect(result.parseInfo.version).toBe(packageInfo.dependencies.kordoc);
     expect(result.parseInfo.pageMode).toBe('section');
     expect((result.ir.blocks as {type:string}[]).some(block=>block.type==='table')).toBe(true);
     expect(result.chunks.every(chunk=>chunk.provenance?.pageMode==='section')).toBe(true);

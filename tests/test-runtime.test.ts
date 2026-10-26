@@ -15,7 +15,7 @@ describe('Windows 빌드 시험 실행 경계',()=>{
     expect(config.test).toMatchObject(testParallelism());
     expect(config.test?.include).toEqual(['tests/**/*.test.ts']);
     const build=readFileSync('scripts/windows-build.ts','utf8');
-    expect(build).toContain("run([npmCli,'test'])");
+    expect(build).toContain("await run('04-test',[npmCli,'test'])");
   });
   it('한글 명령을 UTF-16LE로 전달하고 정책 허용은 자식 프로세스에만 한정한다',()=>{
     const source="Write-Output '한글 시험'";

@@ -112,9 +112,9 @@ flowchart LR
 - **업무 이관:** `업무 이관 → 내보내기`에서 암호를 정하고 `.workpack` 파일을 만듭니다. 받는 사람은 자신의 앱에서 파일과 암호를 입력해 가져옵니다. 개인 API 키는 별도로 설정합니다.
 - **업무 삭제:** 업무 홈의 `업무 삭제`에서 업무 이름을 정확히 입력한 뒤 삭제합니다. 이 PC의 업무·첨부·인증정보·질문 기록을 함께 삭제하며 앱에서 되돌릴 수 없습니다. 먼저 내보내세요. 이미 내보낸 파일과 다른 업무·개인 API 설정은 남습니다.
 
-질문 기록은 당시 답변이지 승인된 업무 지식이 아닙니다. 출처가 변경될 수 있으므로 다시 확인하세요. 다음 질문의 대화 문맥이나 RAG 근거로 자동 사용하지 않습니다. 파일 암호를 잊으면 복구할 수 없습니다.
+질문 기록은 당시 답변이지 승인된 업무 지식이 아닙니다. 기록을 열어 대화를 이어가더라도 현재 검토된 자료에서 근거를 다시 찾습니다. 근거가 바뀌면 **최신 근거로 다시 질문**하세요. 파일 암호를 잊으면 복구할 수 없습니다.
 
-새 업무 파일을 받는 PC도 **0.3.3 이상**을 사용하세요. 이전 버전의 업무 파일은 가져올 수 있습니다. 0.3.2부터 DB를 백업한 뒤 새 스키마로 업데이트하므로 이전 앱으로 DB를 다시 열지는 마세요.
+새 대화·점검표가 포함된 업무 파일을 받는 PC도 **0.4.0 이상**을 사용하세요. 이전 버전의 지원 업무 파일은 가져올 수 있습니다. 앱은 DB를 백업한 뒤 새 스키마로 업데이트하므로 이전 앱으로 DB를 다시 열지는 마세요.
 
 인터넷이나 GitHub를 볼 수 없는 PC에서는 설치본의 **`resources/release-resources/오프라인_사용설명서.md`**를 열어 안내를 확인할 수 있습니다.
 
@@ -148,15 +148,17 @@ Node는 `v24` 이상, 플랫폼은 `win32 / x64`, 마지막 결과는 `True`여�
 ### 3. 빌드는 이 명령 하나로 실행하세요
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\windows-build.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows-build.ps1
 ```
 
 의존성·Electron·모델·OCR·고지 파일을 자동 준비하고, 해시 검사·CRT 동봉·타입 검사·린트·빌드·시험·Windows 포장을 진행합니다. 정상 모델은 재사용합니다. 별도의 모델 ZIP을 받아 압축을 풀 필요가 없습니다. 첫 실행은 모델 다운로드 때문에 시간이 걸릴 수 있습니다.
 
+검증 단계부터는 실행 중인 단계 이름과 **`out/build-logs/<이번 실행>/`** 경로를 표시합니다. 시험이 실패하면 설치 파일 생성을 중단하고 **`04-test.log`**에 첫 실패·워커 오류·`Caused by`를 포함한 원본 출력을 남깁니다. 옆의 `04-test.log.json`에는 종료 코드·신호·시간 초과 여부가 기록됩니다. 마지막의 PowerShell 중단 메시지만으로 원인을 판단하지 말고 이 로그를 확인하세요. 단일 워커 시험 격리는 유지하며, 실패한 시험을 건너뛰지는 않습니다.
+
 CRT를 자동으로 찾지 못할 때만 **실제로 존재하는 정식 CRT 폴더**를 지정합니다. 아래 경로는 예시입니다.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\scripts\windows-build.ps1 -CrtDirectory "C:\개발도구\Microsoft.VC143.CRT"
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows-build.ps1 -CrtDirectory "C:\개발도구\Microsoft.VC143.CRT"
 ```
 
 회사 보안 정책이 스크립트 실행·외부 다운로드를 차단하면 관리자에게 확인하세요. 이 명령은 Windows 전체의 실행 정책을 영구 변경하지 않습니다. 고급 옵션과 다운로드 인증서 처리는 [윈도우 빌드 검증](docs/윈도우빌드검증.md)에 있습니다.
@@ -166,7 +168,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\windows-build.ps1 -CrtDirecto
 ```text
 out/make/
 ├─ squirrel.windows/x64/
-│  └─ WorkPack-0.3.4 Setup.exe   ← Windows에서 새로 빌드할 설치 파일
+│  └─ WorkPack-<버전> Setup.exe  ← package.json의 현재 버전으로 생성
 ├─ zip/win32/x64/                ← 보조 무설치 배포물
 ├─ release-manifest.json         ← 이번 빌드의 산출물 목록
 └─ SHA256SUMS.txt                ← 파일 해시 목록
@@ -183,6 +185,7 @@ out/make/
 | `node` 명령을 찾을 수 없음 | 빌드 PC의 Node 설치 확인 후 PowerShell 다시 열기. 설치 사용자에게는 Node 불필요 |
 | 빌드 스크립트 경로를 못 찾음 | `package.json`이 있는 프로젝트 루트인지 확인 |
 | VC CRT를 찾지 못함 | 정식 x64 재배포 폴더 준비 후 `-CrtDirectory` 지정 |
+| 시험 실패 또는 `worker forks emitted error` | `out/build-logs/<이번 실행>/04-test.log`에서 첫 실패·`Caused by` 확인. 같은 폴더 JSON에서 종료 코드·시간 초과를 확인하고 로그를 함께 전달 |
 | 로컬 의미검색·글자 인식이 `준비 안 됨` | 구성요소 상태 아래 상세 오류 확인. 모델을 임의로 바꾸지 말고 승인된 전체 설치본으로 확인 |
 | 한글 이름의 모델 설명서 3개만 없음 | 0.3.2는 영문 이름 보조 파일을 함께 읽습니다. 이전 설치본의 수동 복구 위치는 [설명서 복구 안내](docs/윈도우빌드검증.md#설치-후-모델-설명서-3개-누락-복구) 참고 |
 | 사내 AI 연결 실패 | 기본 API 주소·정확한 모델 ID·본인 키·사내 네트워크·필요한 회사 CA 확인 |

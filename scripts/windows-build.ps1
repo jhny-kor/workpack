@@ -51,7 +51,7 @@ try {
     if ($forwardedArguments.Count -gt 0) { $buildArguments += @('--') + $forwardedArguments }
     Write-Host '모델, 런타임과 설치 도구를 확인하고 Windows 설치 파일을 생성합니다.'
     & npm.cmd @buildArguments
-    if ($LASTEXITCODE -ne 0) { throw '설치 파일 검증 또는 생성에 실패했습니다.' }
+    if ($LASTEXITCODE -ne 0) { throw '설치 파일 검증 또는 생성에 실패했습니다. 바로 앞의 첫 오류를 확인하세요. 시험 단계의 원본 로그는 out\build-logs에 저장됩니다.' }
     Write-Host 'out/make 아래 설치 EXE, 보조 ZIP과 검증 기록을 확인하세요. 실제 폐쇄망 인수시험은 별도입니다.'
 } finally {
     try {

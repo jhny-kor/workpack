@@ -139,7 +139,7 @@ $null = [System.Management.Automation.Language.Parser]::ParseFile($env:WORKPACK_
 
     it.each(['dependencies', 'build'] as const)('%s 실패 후에도 인코딩과 작업 경로를 복원한다', failure => {
       const result = invokeMocked(shell, '', failure);
-      expect(result.error).toBe(failure === 'dependencies' ? '개발 의존성 설치에 실패했습니다. 위 npm 오류와 네트워크 연결을 확인하세요.' : '설치 파일 검증 또는 생성에 실패했습니다.');
+      expect(result.error).toBe(failure === 'dependencies' ? '개발 의존성 설치에 실패했습니다. 위 npm 오류와 네트워크 연결을 확인하세요.' : '설치 파일 검증 또는 생성에 실패했습니다. 바로 앞의 첫 오류를 확인하세요. 시험 단계의 원본 로그는 out\\build-logs에 저장됩니다.');
       expect(result.calls).toHaveLength(2);
       if (failure === 'dependencies') { expect(result.calls.every(call => call.arguments[0] === 'ci')).toBe(true); }
       expect(result.restored).toEqual({ input: 20127, output: 20127, pipe: 20127, location: true });

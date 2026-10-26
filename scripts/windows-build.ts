@@ -1,11 +1,11 @@
-import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash,randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {discoverCrtDirectory} from './windows-crt';
 import {hashFile,verifyReleaseManifest} from './release-metadata';
 import {ensureModels} from './ensure-models';
 import {ensureBuildRuntime} from './ensure-build-runtime';
+import {runBuildStep} from './build-step';
 
 if(process.platform!=='win32'||process.arch!=='x64')throw new Error('Windows x64 개발 PC의 x64 Node에서만 설치 파일을 빌드합니다. Mac의 node_modules를 복사하지 말고 Windows에서 npm ci를 실행하세요.');
 if(Number(process.versions.node.split('.')[0])<24)throw new Error('빌드 검증에는 Node 24 이상이 필요합니다. 제품 사용자는 Node를 설치하지 않습니다.');
@@ -32,13 +32,20 @@ const files=names.map(name=>{
 writeFileSync(path.join(target,'manifest.json'),JSON.stringify({version:1,target:'win32-x64',files},null,2));
 const npmCli=process.env.npm_execpath||path.resolve(path.dirname(process.execPath),'node_modules/npm/bin/npm-cli.js');
 if(!existsSync(npmCli))throw new Error('npm 실행 경로를 찾지 못했습니다. npm exec -- tsx scripts/windows-build.ts --crt-dir <CRT폴더>로 실행하세요.');
-function run(args:string[]){const result=spawnSync(process.execPath,args,{stdio:'inherit',cwd:process.cwd(),env:{...process.env,KORDOC_OFFLINE:'1',...(offline?{WORKPACK_BUILD_OFFLINE:'1'}:{})},timeout:20*60*1000});if(result.status!==0)throw new Error('Windows 빌드 단계가 실패했습니다. 이전 검증 산출물을 새 릴리스로 취급하지 마세요.');}
-run([npmCli,'run','typecheck']);run([npmCli,'run','lint']);run([npmCli,'run','build']);run([npmCli,'test']);
-run(['node_modules/tsx/dist/cli.mjs','scripts/windows-selfcheck.ts']);
+const logDirectory=path.resolve('out/build-logs',new Date().toISOString().replace(/[:.]/g,'-')+'-'+randomUUID().slice(0,8));
+const buildEnvironment:NodeJS.ProcessEnv={...process.env,KORDOC_OFFLINE:'1',NO_COLOR:'1',...(offline?{WORKPACK_BUILD_OFFLINE:'1'}:{})};delete buildEnvironment.FORCE_COLOR;
+console.log('이번 빌드의 단계별 원본 로그: '+logDirectory);
+const run=async(name:string,args:string[])=>{
+  console.log('['+name+'] 시작');
+  const result=await runBuildStep({name,args,logDirectory,root:process.cwd(),env:buildEnvironment,timeoutMs:20*60*1000});
+  console.log('['+name+'] 통과 · '+result.logPath);return result;
+};
+await run('01-typecheck',[npmCli,'run','typecheck']);await run('02-lint',[npmCli,'run','lint']);await run('03-build',[npmCli,'run','build']);await run('04-test',[npmCli,'test']);
+await run('05-windows-selfcheck',['node_modules/tsx/dist/cli.mjs','scripts/windows-selfcheck.ts']);
 await ensureBuildRuntime({root:process.cwd(),offline});
-run(['node_modules/tsx/dist/cli.mjs','scripts/release-metadata.ts','--licenses']);
-run(['node_modules/tsx/dist/cli.mjs','scripts/verify-bundle.ts','--release']);
-run([npmCli,'exec','--','electron-forge','make','--platform','win32','--arch','x64']);
+await run('06-release-metadata',['node_modules/tsx/dist/cli.mjs','scripts/release-metadata.ts','--licenses']);
+await run('07-verify-bundle',['node_modules/tsx/dist/cli.mjs','scripts/verify-bundle.ts','--release']);
+await run('08-make',[npmCli,'exec','--','electron-forge','make','--platform','win32','--arch','x64']);
 const output=path.resolve('out/make/squirrel.windows/x64');
 const release=await verifyReleaseManifest(path.resolve('out/make'));
 const pkg=JSON.parse(readFileSync('package.json','utf8'));
