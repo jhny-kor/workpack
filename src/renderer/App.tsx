@@ -29,6 +29,7 @@ export default function App() {
   const [focusDoc, setFocusDoc] = useState('');
   const [focusScenario, setFocusScenario] = useState('');
   const [loading, setLoading] = useState(true);
+  const [folderChanges,setFolderChanges]=useState(0);
   const activeWork = useRef<string | null>(null);
   const knownWorks = useRef(new Set<string>());
   const deletedWorks = useRef(new Set<string>());
@@ -81,6 +82,15 @@ export default function App() {
     setBoot(prior => prior ? { ...prior, pendingPackages: [...(prior.pendingPackages ?? []).filter(item => item.id !== request.id), request] } : prior);
     setView('transfer');
   }), []);
+
+  const monitoredWorkId=detail?.work.id,monitoredRevision=detail?.work.revision;
+  useEffect(()=>{
+    if(!monitoredWorkId)return;
+    let alive=true,running=false;
+    const scan=async()=>{if(running)return;running=true;try{const monitors=await api.scanFolderMonitors(monitoredWorkId);if(alive)setFolderChanges(monitors.reduce((count,monitor)=>count+monitor.changes.length,0));}catch{/* 문서함에서 연결·권한 오류를 확인할 수 있습니다. */}finally{running=false;}};
+    setFolderChanges(0);void scan();const timer=window.setInterval(()=>{void scan();},30_000);
+    return ()=>{alive=false;window.clearInterval(timer);};
+  },[api,monitoredWorkId,monitoredRevision]);
 
   const setDetail = useCallback((d: WorkDetail) => {
     if (deletedWorks.current.has(d.work.id)) return;
@@ -170,6 +180,7 @@ export default function App() {
                     <it.icon size={18} aria-hidden="true" />
                     <span className="grow">{it.label}</span>
                     {it.v === 'docs' && processing > 0 && <span className="badge info">처리 중 {processing}</span>}
+                    {it.v === 'docs' && folderChanges > 0 && <span className="badge warn" aria-label="연결 폴더 변경">변경 {folderChanges}</span>}
                     {it.v === 'confirm' && pending > 0 && <span className="badge warn">확인 필요 {pending}</span>}
                   </button>
                 ))}

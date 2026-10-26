@@ -68,12 +68,12 @@ describe('지원 문서 형식의 실제 등록·암호화 이관',()=>{
       const archive=await openWorkpack(file,password);
       try{
         const manifest=JSON.parse(archive.read(archive.entries.find(entry=>entry.name==='manifest.json')!).toString());
-        expect(manifest.minReaderVersion).toBe('0.3.3');
+        expect(manifest.minReaderVersion).toBe('0.4.0');
         for(const doc of detail.documents){const entry=archive.entries.find(item=>item.name===`sources/${doc.id}/${doc.name}`)!;expect(entry.sha256).toBe(doc.parseInfo!.sourceSha256);expect(archive.read(entry)).toEqual(originals.get(doc.name));}
       }finally{await archive.dispose();}
       const imported=await receiver.importWork(password);
       expect(imported).not.toBeNull();expect(imported!.work.id).not.toBe(work.work.id);
-      expect(imported!.documents).toEqual(detail.documents);
+      expect(imported!.documents).toEqual(detail.documents.map(doc=>({...doc,originId:doc.originId??doc.id})));
       for(const doc of imported!.documents){
         expect(destination.getAsset(imported!.work.id,doc.id).bytes).toEqual(originals.get(doc.name));
         expect(destination.getAsset(imported!.work.id,doc.irAssetId!).bytes).toEqual(store.getAsset(work.work.id,doc.irAssetId!).bytes);

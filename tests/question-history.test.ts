@@ -20,7 +20,7 @@ describe('업무별 암호화 질문 기록',()=>{
     const answer=await service.ask(work.work.id,'정산 금액');const history=await service.listQuestions(work.work.id);
     expect(history).toHaveLength(1);expect(history[0]).toMatchObject({question:'정산 금액',answer});expect(Number.isFinite(Date.parse(history[0].createdAt))).toBe(true);expect(await service.listQuestions(other.work.id)).toEqual([]);
     const cipher=store.db.prepare('SELECT cipher FROM question_history WHERE work_id=?').get(work.work.id) as {cipher:Uint8Array};expect(Buffer.from(cipher.cipher).includes(Buffer.from('정산 금액'))).toBe(false);
-    store.close();stores.splice(stores.indexOf(store),1);const reopened=new Store(root,protection);stores.push(reopened);expect(reopened.listQuestions(work.work.id)).toEqual(history);
+    store.close();stores.splice(stores.indexOf(store),1);const reopened=new Store(root,protection);stores.push(reopened);expect(reopened.listQuestions(work.work.id)).toEqual(history.map(({freshness:_freshness,...record})=>record));
   });
   it('AI 응답과 근거 없는 키워드 응답을 모두 한 번씩 기록하고 업무 승인·색인·revision은 바꾸지 않는다',async()=>{
     const {store,service}=fixture(),work=await service.loadSampleWork();const detail=store.getWork(work.work.id);detail.scenarios.push({id:randomUUID(),title:'승인',condition:'정산',content:'정산 담당자 확인',status:'approved',approvedBy:'담당자',approvedAt:new Date().toISOString(),sourceRevision:detail.work.revision+1});store.saveWork(detail,false);const before=store.getWork(work.work.id);
@@ -44,7 +44,7 @@ describe('업무별 암호화 질문 기록',()=>{
   });
   it('내보내기·가져오기·사본으로 기록을 이동하며 청크 인용 ID를 수신 저장소에 맞춘다',async()=>{
     const {store,service,file}=fixture(),work=await service.loadSampleWork();await service.ask(work.work.id,'정산');const original=store.listQuestions(work.work.id)[0];await service.exportWork(work.work.id,'synthetic-password');expect(readFileSync(file).includes(Buffer.from('정산 금액'))).toBe(false);
-    const archive=await openWorkpack(file,'synthetic-password');try{const entry=archive.entries.find(e=>e.name==='manifest.json')!;expect(JSON.parse(archive.read(entry).toString()).minReaderVersion).toBe('0.3.3');}finally{await archive.dispose();}
+    const archive=await openWorkpack(file,'synthetic-password');try{const entry=archive.entries.find(e=>e.name==='manifest.json')!;expect(JSON.parse(archive.read(entry).toString()).minReaderVersion).toBe('0.4.0');}finally{await archive.dispose();}
     const imported=await service.importWork('synthetic-password');expect(imported).not.toBeNull();const history=store.listQuestions(imported!.work.id);expect(history[0]).toMatchObject({question:original.question,createdAt:original.createdAt});expect(history[0].id).not.toBe(original.id);expect(history[0].answer.citations[0].id).not.toBe(original.answer.citations[0].id);expect(store.chunks(imported!.work.id).map(c=>c.id)).toContain(history[0].answer.citations[0].id);
     const copy=await service.duplicateWork(work.work.id);expect(store.listQuestions(copy.work.id)[0].answer.text).toBe(original.answer.text);await service.deleteWork(work.work.id,work.work.title);expect(store.listQuestions(copy.work.id)).toHaveLength(1);expect(store.listQuestions(imported!.work.id)).toHaveLength(1);
   });

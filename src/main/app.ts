@@ -74,6 +74,6 @@ app.whenReady().then(async()=>{
     try{const fn=service[method as keyof WorkPackApi] as (...args:unknown[])=>Promise<unknown>;return await fn.apply(service,args);}catch(error){const message=error instanceof Error?error.message:'요청을 처리하지 못했습니다.';const safe=message.startsWith('ENOENT')?'파일을 찾을 수 없습니다.':message.startsWith('EEXIST')?'같은 이름의 파일이 있습니다. 새 이름을 선택하세요.':message;throw new Error(store!.sanitize('',safe));}
   });
   const preview=process.env.WORKPACK_DEV_URL;if(preview){const u=new URL(preview);if(u.hostname!=='127.0.0.1'||u.protocol!=='http:')throw new Error('개발 UI는 로컬 주소만 사용할 수 있습니다.');await win.loadURL(preview);}else await win.loadFile(path.join(__dirname,'../renderer/index.html'));
-  win.show();app.on('before-quit',()=>{cleanup();store?.close();store=undefined;});void notifyPackage();
+  win.show();app.on('before-quit',()=>{service.dispose();cleanup();store?.close();store=undefined;});void notifyPackage();
 }).catch(async(error:unknown)=>{const message=error instanceof Error&&/^(이 자료는 더 새로운 WorkPack DB 버전|DB 업데이트에 실패)/u.test(error.message)?error.message:'앱을 시작하지 못했습니다. 동봉 구성요소와 OS 암호화 저장소를 확인하세요.';await dialog.showMessageBox({type:'error',title:'WorkPack',message});app.quit();});
 app.on('window-all-closed',()=>app.quit());

@@ -8,6 +8,9 @@ import { Badge, Busy, DocBadge, Field, MdText, Modal, Note, useRun } from './ui'
 import { CONFIRMATION_LABEL, SCENARIO_LABEL, docExt, fmtDate, fmtDateTime, similarConfirmations, summarize } from './util';
 import { IndexStatus, OperationStatus, SourceLink, WorkEditor } from './features';
 import { DocumentDetails, DocumentFailure } from './document-details';
+import {ConversationTrail,QuestionFreshnessNote} from './question-freshness';
+import {HandoverChecklistPanel} from './handover-checklist';
+import {FolderMonitorPanel} from './folder-monitor';
 
 function NoWork() {
   return <div className="empty">선택된 업무가 없습니다.</div>;
@@ -95,6 +98,7 @@ export function Home() {
       {copying && <Modal title="업무 복제 확인" onClose={() => setCopying(false)}><Note>문서·확인 답변·매뉴얼·업무 인증정보를 별도 업무로 복제합니다. 원래 업무는 바뀌지 않으며 개인 AI API 키는 복제하지 않습니다.</Note><div className="row"><button className="btn" onClick={() => setCopying(false)}>취소</button><button className="btn pri" disabled={busy !== null} onClick={async () => { const copied = await run('copy', () => c.api.duplicateWork(d.work.id)); if (copied) { c.setDetail(copied); setCopying(false); } }}><Busy on={busy === 'copy'}>업무 복제 확인</Busy></button></div>{error && <Note tone="fail">{error}</Note>}</Modal>}
       <IndexStatus detail={d} />
       <OperationStatus workId={d.work.id} active={busy !== null} />
+      <HandoverChecklistPanel />
 
       <section>
         <div className="row" style={{ alignItems: 'baseline', marginBottom: 12 }}>
@@ -218,6 +222,8 @@ export function SearchScreen() {
   const [historyError, setHistoryError] = useState('');
   const [historyDate, setHistoryDate] = useState('');
   const [visibleHistory, setVisibleHistory] = useState(50);
+  const [parentId,setParentId]=useState<string>();
+  const [currentRecordId,setCurrentRecordId]=useState('');
   const historyRequest = useRef(0);
   const workId = d?.work.id;
   const refreshHistory = useCallback(async () => {
@@ -225,24 +231,24 @@ export function SearchScreen() {
     const request = ++historyRequest.current;
     try {
       const records = await c.api.listQuestions(workId);
-      if (request === historyRequest.current) { setHistory(records);setHistoryError(''); }
+      if (request === historyRequest.current) { setHistory(records);setHistoryError('');return records; }
     } catch { if (request === historyRequest.current) setHistoryError('이전 질문 기록을 읽지 못했습니다. 다시 불러오세요.'); }
   }, [c.api, workId]);
-  useEffect(() => { void refreshHistory();return () => { historyRequest.current++; }; }, [refreshHistory]);
+  useEffect(() => { void refreshHistory();return () => { historyRequest.current++; }; }, [refreshHistory,d?.work.revision]);
   if (!d) return <NoWork />;
   const cites = ans?.citations ?? [];
   const cur = cites[sel];
   const curDoc = cur ? d.documents.find((x) => x.id === cur.documentId) : undefined;
   const similar = ans && ans.gaps.length ? similarConfirmations(d.confirmations, `${asked} ${ans.gaps.join(' ')}`) : [];
 
-  const submit = async () => {
-    const query = q.trim();
+  const submit = async (retryQuery?:string,asNew=false) => {
+    const query = (retryQuery??q).trim();
     if (!query) return;
     setMsg(''); setAns(null); setAsked('');setHistoryDate('');
     const r = await run<Answer>('q', async () => mode === 'ask'
-      ? c.api.ask(d.work.id, query)
+      ? c.api.ask(d.work.id, query, !asNew&&parentId?{parentId}:undefined)
       : { text: '', citations: await c.api.search(d.work.id, query), gaps: [], mode: 'keyword' });
-    if (r) { setAns(r); setAsked(query); setSel(0);if (mode === 'ask') await refreshHistory(); }
+    if (r) { setAns(r); setAsked(query); setSel(0);if (mode === 'ask') {const records=await refreshHistory();const saved=records?.find(record=>record.question===query);setCurrentRecordId(saved?.id??'');setParentId(saved?.id);setQ('');} }
   };
   const register = () => run('reg', async () => {
     const questions = [...new Set(ans?.gaps.length ? ans.gaps : [asked])];
@@ -271,13 +277,13 @@ export function SearchScreen() {
           <IndexStatus detail={d} />
           <details className="card" style={{ marginTop: 12 }}>
             <summary>이전 질문 {history.length.toLocaleString()}건</summary>
-            <p className="sub" style={{ marginTop: 8 }}>이 업무에서 완료한 질문·답변을 저장합니다. 기록은 검토된 검색 근거나 다음 질문의 대화 맥락으로 자동 사용하지 않습니다.</p>
+            <p className="sub" style={{ marginTop: 8 }}>이 업무의 질문과 대화를 저장합니다. 기록을 열어 이어서 질문할 수 있으며, 답변 근거는 현재 검토된 자료에서 다시 찾습니다.</p>
             {historyError && <Note tone="warn">{historyError}</Note>}
             <button className="btn sm" onClick={() => { void refreshHistory(); }}>기록 새로고침</button>
             {!history.length && <p className="sub">저장된 질문이 없습니다.</p>}
             <ul className="list" aria-label="이전 질문 목록" style={{ maxHeight: 220, overflowY: 'auto' }}>{history.slice(0, visibleHistory).map(record => <li key={record.id}>
-              <button className="btn ghost" style={{ height: 'auto', whiteSpace: 'normal', textAlign: 'left', padding: '10px 0' }} disabled={busy !== null} onClick={() => { setAns(record.answer);setAsked(record.question);setQ(record.question);setSel(0);setHistoryDate(record.createdAt);setMsg(''); }}>
-                <span>{record.question}<small className="sub" style={{ display: 'block' }}>{fmtDateTime(record.createdAt)} · {record.answer.mode === 'ai' ? 'AI 답변' : '키워드 결과'}</small></span>
+              <button className="btn ghost" style={{ height: 'auto', whiteSpace: 'normal', textAlign: 'left', padding: '10px 0' }} disabled={busy !== null} onClick={() => { setAns(record.answer);setAsked(record.question);setQ('');setSel(0);setHistoryDate(record.createdAt);setParentId(record.id);setCurrentRecordId(record.id);setMsg(''); }}>
+                <span>{record.question}<small className="sub" style={{ display: 'block' }}>{fmtDateTime(record.createdAt)} · {record.answer.mode === 'ai' ? 'AI 답변' : '키워드 결과'}{record.parentId?' · 이어지는 질문':''}{record.freshness?.state==='changed'?' · 근거 변경됨':''}</small></span>
               </button>
             </li>)}</ul>
             {visibleHistory < history.length && <button className="btn sm" onClick={() => setVisibleHistory(count => count + 50)}>이전 질문 더 보기</button>}
@@ -286,7 +292,9 @@ export function SearchScreen() {
         <div className="qa-body" aria-live="polite">
           {error && <Note tone="fail">{error}</Note>}
           {msg && <Note tone="ok">{msg}</Note>}
-          {historyDate && <Note tone="info">{fmtDateTime(historyDate)}에 저장한 답변입니다. 당시 출처가 변경·삭제되었을 수 있으니 현재 문서와 대조하세요.</Note>}
+          {historyDate && <Note tone="info">{fmtDateTime(historyDate)}에 저장한 답변입니다.</Note>}
+          {currentRecordId&&<ConversationTrail history={history} currentId={currentRecordId} />}
+          {history.find(record=>record.id===currentRecordId)&&<QuestionFreshnessNote record={history.find(record=>record.id===currentRecordId)!} disabled={busy!==null} onAskAgain={()=>void submit(asked,true)} />}
           <OperationStatus workId={d.work.id} active={busy === 'q'} onCancel={invalidate} />
           {!ans && busy !== 'q' && <div className="empty">질문이나 키워드를 입력하세요. 답변은 이 업무의 문서에서 찾은 근거와 함께 표시됩니다.</div>}
           {ans && (
@@ -329,10 +337,11 @@ export function SearchScreen() {
           )}
         </div>
         <div className="qa-input">
+          {mode==='ask'&&<div className="row" style={{justifyContent:'space-between',paddingBottom:8}}><span className="sub">{parentId?'앞선 질문에 이어 대화합니다.':'새 대화로 질문합니다.'}</span><button className="btn sm" disabled={busy!==null} onClick={()=>{setParentId(undefined);setCurrentRecordId('');setAns(null);setAsked('');setHistoryDate('');setQ('');}}>새 대화</button></div>}
           <div className="qa-box">
             <textarea aria-label="질문 입력" rows={2} value={q} placeholder="이 업무에 대해 질문하거나 키워드를 입력하세요." onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void submit(); } }} />
-            <button className="btn pri" onClick={submit} disabled={busy !== null || !q.trim()}><Busy on={busy === 'q'}><Send size={16} aria-hidden="true" /></Busy>{mode === 'ask' ? '질문하기' : '검색'}</button>
+            <button className="btn pri" onClick={()=>void submit()} disabled={busy !== null || !q.trim()}><Busy on={busy === 'q'}><Send size={16} aria-hidden="true" /></Busy>{mode === 'ask' ? '질문하기' : '검색'}</button>
           </div>
           <div className="sub" style={{ fontSize: 12.5 }}>이 업무의 문서와 검토 완료된 답변에서만 찾습니다. Ctrl+Enter로 전송합니다. 계정·인증정보의 비밀값은 AI에 전달되지 않습니다.</div>
         </div>
@@ -383,6 +392,7 @@ export function Docs() {
       {error && <Note tone="fail">{error}</Note>}
       {dropError && <Note tone="fail">{dropError}</Note>}
       <p className="sub" aria-label="지원 문서 형식">지원 형식: {DOCUMENT_FORMAT_LABEL}. HTML은 실행 없이 본문만 추출합니다.</p>
+      <FolderMonitorPanel key={d.work.id} />
       {msg && <Note tone="ok">{msg}</Note>}
       <IndexStatus detail={d} />
       <OperationStatus workId={d.work.id} active={busy !== null} />

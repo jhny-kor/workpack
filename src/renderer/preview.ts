@@ -4,6 +4,9 @@ import type {
 import { SCENARIO_TEMPLATES } from '../shared/templates';
 import { apiBaseUrl, apiProvider } from '../shared/ai-providers';
 import { CLAUDE_SUBSCRIPTION_MODELS } from '../shared/subscription-models';
+import { getHandoverChecklist, validateHandover } from '../shared/handover';
+import type { FolderMonitor } from '../shared/folder-monitor';
+import type { PackageComparisonPreview } from '../shared/package-comparison';
 
 /** 브라우저 미리보기 전용 예시 어댑터. 모든 값은 소스 내 합성 데이터이며 메모리에만 존재합니다. */
 const PV = '[디자인 미리보기 · 예시 데이터]';
@@ -67,7 +70,7 @@ function find(d: WorkDetail, query: string): Citation[] {
   for (let i = 0; i < s.length - 1; i += 1) grams.add(s.slice(i, i + 2));
   const out: Citation[] = [];
   for (const doc of d.documents) {
-    if (doc.secretReviewRequired || !doc.markdown) continue;
+    if (doc.secretReviewRequired || doc.status !== 'ready' || !doc.markdown) continue;
     doc.markdown.split(/\n{2,}/).forEach((p, i) => {
       const score = [...grams].filter((g) => p.replace(/\s+/g,'').includes(g)).length;
       if (score >= Math.max(1, Math.ceil(grams.size * 0.4))) out.push({ id: `${doc.id}-${i}`, documentId: doc.id, sourceType: 'document', sourceId: doc.id, name: doc.name, location: `추출문 문단 ${i + 1}`, text: p, score });
@@ -88,6 +91,8 @@ export function createPreviewApi(): WorkPackApi {
   const first = seed();
   const works = new Map<string, WorkDetail>([[first.detail.work.id, first.detail]]);
   const questions = new Map<string, QuestionRecord[]>();
+  const folders = new Map<string, FolderMonitor[]>();
+  const comparisons = new Map<string, { preview: PackageComparisonPreview; baseline: string; incoming: WorkDetail }>();
   const secrets: Record<string, string> = { ...first.secrets };
   let settings: PublicSettings = {
     baseUrl: '', model: '', embeddingProvider: 'local', embeddingModel: 'Xenova/multilingual-e5-small',connectionMode:'api',apiProvider:'local',subscriptionProvider:'codex',allowExternalAi:false,
@@ -99,10 +104,28 @@ export function createPreviewApi(): WorkPackApi {
     return d;
   };
   const out = (id: string) => clone(get(id));
-  const touch = (d: WorkDetail) => { d.work.updatedAt = nowIso(); };
+  const touch = (d: WorkDetail) => { d.work.revision++;d.work.updatedAt = nowIso(); };
   const operations = new Map<string, Operation>();
   const operation = async (id: string, kind: Operation['kind']) => { operations.set(id, { kind, status: 'running', completed: 0, total: 1, message: `${PV} 처리 동작 예시` }); await wait(500); if (operations.get(id)?.status === 'cancelled') throw new Error('작업을 취소했습니다.'); operations.set(id, { kind, status: 'done', completed: 1, total: 1 }); };
   const index = (d: WorkDetail) => { d.indexStatus = { state: 'ready', message: `${PV} 문서 검토 후 자동 색인 동작 예시 · 실제 모델은 실행하지 않았습니다.` }; };
+  const folderList = (id: string) => { get(id);return folders.get(id) ?? []; };
+  const source = (detail: WorkDetail, citation: Citation) => {
+    if (citation.sourceType === 'confirmation') {
+      const item = detail.confirmations.find(item => item.id === citation.sourceId);
+      return item ? { reviewed: item.status === 'reviewed', content: [item.question, item.answer, item.assignee, item.status] } : undefined;
+    }
+    if (citation.sourceType === 'scenario') {
+      const item = detail.scenarios.find(item => item.id === citation.sourceId);
+      return item ? { reviewed: item.status === 'approved', content: [item.title, item.condition, item.content, item.status] } : undefined;
+    }
+    const item = detail.documents.find(item => item.id === citation.documentId);
+    return item ? { reviewed: item.status === 'ready' && !item.secretReviewRequired, content: [item.name, item.markdown, item.status, item.secretReviewRequired] } : undefined;
+  };
+  const fingerprint = async (value: unknown) => {
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(value)));
+    return [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+  };
+  const snapshot = (id: string) => JSON.stringify({ detail: get(id), questions: questions.get(id) ?? [] });
 
   return {
     async subscriptionStatus(provider) { await wait(); return { provider,installed:false,authenticated:false,message:`${PV} 실제 CLI 설치·로그인 상태를 검사하지 않았습니다.` }; },
@@ -142,8 +165,8 @@ export function createPreviewApi(): WorkPackApi {
       works.set(d.work.id, d);
       return clone(d);
     },
-    async updateWork(id, input) { await wait(); const d = get(id); const { steps, ...work } = input; d.work = { ...d.work, ...work, revision: d.work.revision + 1 }; d.steps = clone(steps); touch(d); return out(id); },
-    async deleteWork(id, expectedTitle) { await wait(); const d = get(id); if (expectedTitle !== d.work.title) throw new Error('삭제할 업무 이름을 정확히 입력하세요.'); if (operations.get(id)?.status === 'running') throw new Error('진행 중인 작업을 마친 뒤 삭제하세요.'); works.delete(id); operations.delete(id);questions.delete(id); },
+    async updateWork(id, input) { await wait(); const d = get(id); const { steps, ...work } = input; d.work = { ...d.work, ...work }; d.steps = clone(steps); touch(d); return out(id); },
+    async deleteWork(id, expectedTitle) { await wait(); const d = get(id); if (expectedTitle !== d.work.title) throw new Error('삭제할 업무 이름을 정확히 입력하세요.'); if (operations.get(id)?.status === 'running') throw new Error('진행 중인 작업을 마친 뒤 삭제하세요.'); works.delete(id); operations.delete(id);questions.delete(id);folders.delete(id);for (const [token, comparison] of comparisons) if (comparison.preview.targetId === id) comparisons.delete(token); },
     async duplicateWork(id) { await wait(); const d = out(id); d.work.id = nid('pv-work'); d.work.title += ' (복사본)'; d.work.revision = 1; touch(d); works.set(d.work.id, d);questions.set(d.work.id, clone(questions.get(id) ?? [])); return clone(d); },
     async getWork(id) { await wait(100); return out(id); },
     async loadSampleWork() { await wait(); const s = seed().detail; s.work.id = nid('pv-work'); works.set(s.work.id, s); return clone(s); },
@@ -156,8 +179,8 @@ export function createPreviewApi(): WorkPackApi {
       return out(id);
     },
     async addDocumentFolder(id) { await operation(id, 'documents'); const d = get(id); d.documents.push({ id: nid('pv-d'), name: '예시_폴더문서.txt', status: 'review-needed', createdAt: nowIso(), secretReviewRequired: true, markdown: `${PV} 폴더 추가 동작 예시입니다. 실제 파일을 읽지 않았습니다.` }); return out(id); },
-    async deleteDocument(id, documentId) { await operation(id, 'documents'); const d = get(id); d.documents = d.documents.filter(x => x.id !== documentId); index(d); return out(id); },
-    async replaceDocument(id, documentId) { await operation(id, 'documents'); const d = get(id); const doc = d.documents.find(x => x.id === documentId); if (!doc) throw new Error('문서가 없습니다.'); Object.assign(doc, { name: '교체된_예시문서.txt', status: 'review-needed', secretReviewRequired: true, error: undefined, markdown: `${PV} 교체된 예시 추출문입니다.` }); return out(id); },
+    async deleteDocument(id, documentId) { await operation(id, 'documents'); const d = get(id); d.documents = d.documents.filter(x => x.id !== documentId);touch(d); index(d); return out(id); },
+    async replaceDocument(id, documentId) { await operation(id, 'documents'); const d = get(id); const doc = d.documents.find(x => x.id === documentId); if (!doc) throw new Error('문서가 없습니다.'); Object.assign(doc, { name: '교체된_예시문서.txt', status: 'review-needed', secretReviewRequired: true, error: undefined, markdown: `${PV} 교체된 예시 추출문입니다.` });touch(d); return out(id); },
     async retryDocument(id, documentId) { await operation(id, 'documents'); const d = get(id); const doc = d.documents.find(x => x.id === documentId); if (!doc) throw new Error('문서가 없습니다.'); Object.assign(doc, { status: 'review-needed', secretReviewRequired: true, error: undefined, markdown: `${PV} 재시도 후 추출문입니다.` }); return out(id); },
     async getOperation(id) { return clone(operations.get(id ?? 'transfer') ?? { kind: 'documents', status: 'idle', completed: 0 }); },
     async cancelOperation(id) { const key = id ?? 'transfer'; const op = operations.get(key); if (op) operations.set(key, { ...op, status: 'cancelled' }); },
@@ -169,6 +192,7 @@ export function createPreviewApi(): WorkPackApi {
       for (const r of redactions) if (r) doc.markdown = doc.markdown.split(r).join('●●●●');
       doc.secretReviewRequired = false;
       doc.status = 'ready';
+      touch(d);
       index(d);
       return out(id);
     },
@@ -176,19 +200,104 @@ export function createPreviewApi(): WorkPackApi {
     async getDocumentStructure(id, documentId) { await wait(); const doc = get(id).documents.find(item => item.id === documentId); if (!doc) throw new Error('문서를 찾지 못했습니다.'); return { documentId, parseInfo: { parser: 'kordoc', version: '합성 예시', format: doc.name.split('.').pop() ?? 'text', sourceSha256: '미리보기 · 실제 파일 해시가 아닙니다', parsedAt: nowIso(), blockCount: 1, options: {}, warnings: [] }, blocks: [{ type: 'paragraph', text: doc.markdown }], metadata: { title: doc.name, preview: true }, images: [{ id: 'pv-img', name: '합성_도표.png', mimeType: 'image/png', bytes: 68, sha256: '합성 해시' }], legacy: false }; },
     async getDocumentImage() { await wait(); return { dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2n8AAAAASUVORK5CYII=', mimeType: 'image/png', name: '합성_도표.png' }; },
     async search(id, query) { await wait(300); return find(get(id), query); },
-    async ask(id, query): Promise<Answer> {
+    async ask(id, query, options): Promise<Answer> {
       await operation(id, 'chat');
-      const citations = find(get(id), query);
+      const history = questions.get(id) ?? [], parent = options?.parentId ? history.find(record => record.id === options.parentId) : undefined;
+      if (options?.parentId && !parent) throw new Error('이 업무의 앞선 질문을 찾지 못했습니다.');
+      const combined = [...find(get(id), query), ...(parent ? find(get(id), parent.question) : [])];
+      const citations = [...new Map(combined.map(citation => [citation.id, citation])).values()].slice(0, 5);
+      for (const citation of citations) citation.sourceFingerprint = await fingerprint(source(get(id), citation)?.content);
       const gaps = /기준|허용/.test(query) ? ['허용하는 차이의 기준은 예시 문서에서 찾지 못했습니다.'] : [];
       if (citations.length === 0 && gaps.length === 0) gaps.push('예시 문서에서 관련 내용을 찾지 못했습니다.');
       const answer: Answer = {
-        text: citations.length ? `${PV} 실제 AI가 만든 답변이 아닙니다. 예시 문서에서 찾은 관련 문단을 근거로 표시합니다.` : '',
+        text: citations.length ? `${PV} 실제 AI가 만든 답변이 아닙니다. ${parent ? `앞선 질문 ‘${parent.question}’의 문맥을 이어 ` : ''}예시 문서에서 찾은 관련 문단을 근거로 표시합니다.` : '',
         citations, gaps, mode: 'keyword',
       };
-      questions.set(id, [{ id: nid('pv-question'), question: query, answer: clone(answer), createdAt: nowIso() }, ...(questions.get(id) ?? [])]);
+      const recordId = crypto.randomUUID();
+      questions.set(id, [{ id: recordId, conversationId: parent?.conversationId ?? parent?.id ?? recordId, ...(parent ? { parentId: parent.id } : {}), question: query, answer: clone(answer), createdAt: nowIso() }, ...history]);
       return answer;
     },
-    async listQuestions(id) { await wait(100);get(id);return clone(questions.get(id) ?? []); },
+    async listQuestions(id) {
+      await wait(100);const detail = get(id), records = clone(questions.get(id) ?? []);
+      for (const record of records) {
+        const sources = [...new Map((await Promise.all(record.answer.citations.map(async citation => {
+          const current = source(detail, citation);
+          const state = !current ? 'removed' : !current.reviewed ? 'unreviewed' : !citation.sourceFingerprint ? 'unknown' : citation.sourceFingerprint === await fingerprint(current.content) ? 'current' : 'changed';
+          return { documentId: citation.documentId, name: citation.name, state } as const;
+        }))).map(source => [source.documentId, source])).values()];
+        record.freshness = { state: sources.some(source => ['changed', 'removed', 'unreviewed'].includes(source.state)) ? 'changed' : !sources.length || sources.some(source => source.state === 'unknown') ? 'unknown' : 'current', sources };
+      }
+      return records;
+    },
+    async saveHandoverItem(id, input) {
+      await wait();const detail = get(id), checklist = getHandoverChecklist(detail), previous = input.id ? checklist.items.find(item => item.id === input.id) : undefined;
+      if (input.id && !previous) throw new Error('점검 항목을 찾을 수 없습니다.');
+      if (input.done && (!input.assignee.trim() || !input.checkedBy?.trim())) throw new Error('완료 처리하려면 담당자와 완료 확인자를 입력하세요.');
+      const item = { id: previous?.id ?? crypto.randomUUID(), title: input.title.trim(), role: input.role, assignee: input.assignee.trim(), note: input.note, done: input.done, updatedAt: nowIso(), ...(input.done ? { checkedBy: input.checkedBy!.trim(), checkedAt: nowIso() } : {}) };
+      detail.handover = validateHandover({ items: previous ? checklist.items.map(existing => existing.id === item.id ? item : existing) : [...checklist.items, item] });touch(detail);return out(id);
+    },
+    async deleteHandoverItem(id, itemId) {
+      await wait();const detail = get(id), checklist = getHandoverChecklist(detail);
+      if (!checklist.items.some(item => item.id === itemId)) throw new Error('점검 항목을 찾을 수 없습니다.');
+      detail.handover = { items: checklist.items.filter(item => item.id !== itemId) };touch(detail);return out(id);
+    },
+    async listFolderMonitors(id) { await wait(100);return clone(folderList(id)); },
+    async addFolderMonitor(id) {
+      await wait();const monitors = folderList(id), firstDoc = get(id).documents.find(doc => doc.status === 'ready');
+      monitors.push({ id: crypto.randomUUID(), name: '합성 예시 문서 폴더', checkedAt: nowIso(), changes: [
+        { id: crypto.randomUUID(), kind: 'added', name: '폴더_새안내.txt', relativePath: '예시/폴더_새안내.txt' },
+        ...(firstDoc ? [{ id: crypto.randomUUID(), kind: 'changed' as const, name: firstDoc.name, relativePath: firstDoc.name, documentId: firstDoc.id }] : []),
+      ] });folders.set(id, monitors);return clone(monitors);
+    },
+    async scanFolderMonitors(id) { await wait(100);const monitors = folderList(id);for (const monitor of monitors) monitor.checkedAt = nowIso();return clone(monitors); },
+    async removeFolderMonitor(id, monitorId) { await wait();const monitors = folderList(id).filter(monitor => monitor.id !== monitorId);folders.set(id, monitors);return clone(monitors); },
+    async applyFolderChange(id, monitorId, changeId) {
+      await operation(id, 'documents');const detail = get(id), monitor = folderList(id).find(monitor => monitor.id === monitorId), change = monitor?.changes.find(change => change.id === changeId);
+      if (!monitor || !change) throw new Error('확인할 폴더 변경을 찾지 못했습니다.');
+      if (change.kind === 'deleted') detail.documents = detail.documents.filter(doc => doc.id !== change.documentId);
+      else {
+        const existing = detail.documents.find(doc => doc.id === change.documentId);
+        const doc: Document = { id: existing?.id ?? crypto.randomUUID(), name: change.name, createdAt: existing?.createdAt ?? nowIso(), status: 'review-needed', secretReviewRequired: true, markdown: `${PV}\n\n폴더최신화예시(qzfolderdelta93): 정산 업무 변경 안내입니다. 실제 폴더나 원본 파일을 읽지 않았습니다.` };
+        if (existing) detail.documents[detail.documents.indexOf(existing)] = doc;else detail.documents.push(doc);
+      }
+      monitor.changes = monitor.changes.filter(item => item.id !== changeId);touch(detail);index(detail);return out(id);
+    },
+    async previewPackageComparison(id, password) {
+      if (!password) throw new Error('비교할 파일의 암호를 입력하세요.');
+      await operation('transfer', 'import');const detail = get(id), incoming = clone(detail), token = crypto.randomUUID();
+      incoming.work.purpose += '\n합성 개정: 인계 후 정산 결과를 추가 확인합니다.';
+      const changes: PackageComparisonPreview['changes'] = [{ key: 'work:update', category: 'work', kind: 'update', label: '업무 목적', before: detail.work.purpose, after: incoming.work.purpose }];
+      if (incoming.documents[0]) { incoming.documents[0].markdown += '\n\n합성 개정: 검토자 확인 절차가 추가되었습니다.';changes.push({ key: `documents:update:${incoming.documents[0].id}`, category: 'documents', kind: 'update', label: incoming.documents[0].name, before: detail.documents[0].markdown, after: incoming.documents[0].markdown }); }
+      const added: Document = { id: crypto.randomUUID(), name: '추가_인계문서.txt', status: 'review-needed', secretReviewRequired: true, createdAt: nowIso(), markdown: `${PV} 합성 패키지에 추가된 업무 문서입니다.` };
+      incoming.documents.push(added);changes.push({ key: `documents:add:${added.id}`, category: 'documents', kind: 'add', label: added.name, after: added.markdown });
+      const removed = detail.documents.at(-1);
+      if (removed && removed.id !== detail.documents[0]?.id) { incoming.documents = incoming.documents.filter(doc => doc.id !== removed.id);changes.push({ key: `documents:remove:${removed.id}`, category: 'documents', kind: 'remove', label: removed.name, before: removed.markdown || '예시 문서 메타데이터' }); }
+      incoming.work.revision++;
+      const preview: PackageComparisonPreview = { token, targetId: id, targetRevision: detail.work.revision, incomingTitle: detail.work.title, incomingRevision: incoming.work.revision, expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(), changes, warnings: [`${PV} 합성 개정 비교입니다. 실제 .workpack 파일 선택·암호 검사·복호화는 실행하지 않았습니다.`, '처음에는 아무 항목도 선택하지 않습니다. 삭제는 별도로 선택하고 확인하세요.'] };
+      comparisons.set(token, { preview, baseline: snapshot(id), incoming });return clone(preview);
+    },
+    async applyPackageComparison(id, token, selectedKeys) {
+      const staged = comparisons.get(token);
+      if (!staged || staged.preview.targetId !== id || Date.parse(staged.preview.expiresAt) < Date.now()) throw new Error('비교가 만료되었습니다. 다시 비교하세요.');
+      if (snapshot(id) !== staged.baseline) throw new Error('비교 후 업무가 변경되었습니다. 다시 비교하세요.');
+      if (!selectedKeys.length || selectedKeys.some(key => !staged.preview.changes.some(change => change.key === key))) throw new Error('반영할 변경을 선택하세요.');
+      await operation('transfer', 'import');
+      if (snapshot(id) !== staged.baseline) throw new Error('비교 후 업무가 변경되었습니다. 다시 비교하세요.');
+      const detail = out(id);
+      for (const change of staged.preview.changes.filter(change => selectedKeys.includes(change.key))) {
+        if (change.category === 'work') detail.work.purpose = staged.incoming.work.purpose;
+        if (change.category === 'documents') {
+          const documentId = change.key.split(':').at(-1)!;
+          if (change.kind === 'remove') detail.documents = detail.documents.filter(doc => doc.id !== documentId);
+          else {
+            const doc = clone(staged.incoming.documents.find(doc => doc.id === documentId)!);doc.status = 'review-needed';doc.secretReviewRequired = true;
+            const at = detail.documents.findIndex(item => item.id === documentId);if (at >= 0) detail.documents[at] = doc;else detail.documents.push(doc);
+          }
+        }
+      }
+      touch(detail);index(detail);works.set(id, detail);comparisons.delete(token);return out(id);
+    },
+    async dismissPackageComparison(token) { comparisons.delete(token); },
     async saveConfirmation(id, input) {
       await wait();
       const d = get(id);
@@ -212,7 +321,7 @@ export function createPreviewApi(): WorkPackApi {
     async generateScenario(id, title, condition, options) {
       await operation(id, 'chat');
       const d = get(id);
-      const sources = d.documents.filter(doc => !doc.secretReviewRequired && (!options?.sourceIds?.length || options.sourceIds.includes(doc.id))).map(doc => ({ id: `source-${doc.id}`, documentId: doc.id, sourceId: doc.id, sourceType: 'document' as const, name: doc.name, location: '합성 추출문', text: doc.markdown }));
+      const sources = d.documents.filter(doc => doc.status === 'ready' && !doc.secretReviewRequired && (!options?.sourceIds?.length || options.sourceIds.includes(doc.id))).map(doc => ({ id: `source-${doc.id}`, documentId: doc.id, sourceId: doc.id, sourceType: 'document' as const, name: doc.name, location: '합성 추출문', text: doc.markdown }));
       d.scenarios.push({ id: nid('pv-s'), title, condition, status: 'draft', sourceRevision: d.work.revision, templateId: options?.templateId, sources, content: `${PV}\n실제 AI가 만든 초안이 아닙니다. 승인 전에 직접 작성·검토하세요.\n\n${SCENARIO_TEMPLATES.find(t => t.id === options?.templateId)?.content ?? ''}` });
       return out(id);
     },

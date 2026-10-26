@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {createServer,type Server} from 'node:http';
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {Store,DEFAULT_SETTINGS} from '../src/main/storage/store';
+import {SCHEMA_VERSION} from '../src/main/storage/migrations';
 import {seal} from '../src/main/storage/vault';
 import {Service,type Host} from '../src/main/service';
 import type {AppSettings} from '../src/shared/contracts';
@@ -59,11 +60,11 @@ describe('제공사별 개인 키와 실제 서비스 분기',()=>{
     expect(store.apiKey()).toBe('');expect(store.getSettings().hasApiKey).toBe(false);expect(store.apiKey(openai)).toBe('synthetic-openai-key');
     store.saveSettings({...local,apiKey:''});expect(store.apiKey()).toBe('');expect(store.apiKey(openai)).toBe('synthetic-openai-key');
   });
-  it('기존 DB v4의 단일 키를 주소에 연결하고 백업 후 v5로 이행한다',()=>{
+  it('기존 DB v4의 단일 키를 주소에 연결하고 백업 후 현재 스키마로 이행한다',()=>{
     const f=fixture(),legacy={...DEFAULT_SETTINGS,baseUrl:'https://legacy.example/v1',model:'qwen'};
     f.store.db.prepare('INSERT INTO settings VALUES(1,?,?)').run(JSON.stringify(legacy),seal(Buffer.from('synthetic-legacy-key'),f.store.key));f.store.db.exec('PRAGMA user_version=4');f.store.close();stores.splice(stores.indexOf(f.store),1);
     const reopened=new Store(f.root,{encrypt:s=>Buffer.from(s),decrypt:b=>Buffer.from(b).toString()});stores.push(reopened);
-    expect(reopened.db.prepare('PRAGMA user_version').get()).toMatchObject({user_version:5});expect(readdirSync(join(f.root,'backups')).some(file=>file.startsWith('knowledge-v4-'))).toBe(true);
+    expect(reopened.db.prepare('PRAGMA user_version').get()).toMatchObject({user_version:SCHEMA_VERSION});expect(readdirSync(join(f.root,'backups')).some(file=>file.startsWith('knowledge-v4-'))).toBe(true);
     expect(reopened.apiKey()).toBe('synthetic-legacy-key');reopened.saveSettings({...legacy,apiProvider:'local'});expect(reopened.apiKey()).toBe('synthetic-legacy-key');
     expect(reopened.apiKey({...legacy,apiProvider:'openai'})).toBe('');
   });

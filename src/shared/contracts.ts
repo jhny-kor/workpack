@@ -1,3 +1,6 @@
+import type {HandoverChecklist,HandoverItemInput} from './handover';
+import type {FolderMonitor} from './folder-monitor';
+import type {PackageComparisonPreview} from './package-comparison';
 export type ConfirmationStatus = 'pending' | 'answered' | 'reviewed';
 export type ScenarioStatus = 'draft' | 'approved' | 'needs-review';
 export type ApiProvider = 'openai'|'anthropic'|'google'|'local';
@@ -9,26 +12,28 @@ export interface SubscriptionStatus {provider:SubscriptionProvider;installed:boo
 export interface AppSettings {baseUrl:string;model:string;embeddingProvider:'local'|'internal';embeddingModel:string;embeddingBaseUrl?:string;caPath?:string;setupComplete:boolean;setupStep?:1|2|3|4;connectionMode?:'api'|'subscription';apiProvider?:ApiProvider;subscriptionProvider?:SubscriptionProvider;allowExternalAi?:boolean;openaiOrganizationId?:string;openaiProjectId?:string;anthropicWorkspaceId?:string;reasoningEffort?:ReasoningEffort;}
 export interface ConnectionCheck {state:'unverified'|'verified'|'failed';checkedAt?:string;}
 export interface PublicSettings extends AppSettings {hasApiKey:boolean;connectionCheck?:ConnectionCheck;}
-export interface Work {id:string;title:string;purpose:string;owner:string;cycle:string;inputs?:string;outputs?:string;systems?:string;revision:number;updatedAt:string;}
+export interface Work {id:string;lineageId?:string;title:string;purpose:string;owner:string;cycle:string;inputs?:string;outputs?:string;systems?:string;revision:number;updatedAt:string;}
 export interface WorkStep {title:string;description:string;inputs?:string;outputs?:string;system?:string;}
 export type DocumentErrorCode = 'password-required'|'drm'|'unsupported'|'corrupt'|'ocr-unavailable'|'ocr-failed'|'empty'|'cancelled'|'unknown';
 export interface DocumentParseInfo {parser:'kordoc'|'workpack-text'|'workpack-html';version:string;format:string;sourceSha256:string;parsedAt:string;blockCount:number;pageMode?:'layout'|'section';options:Record<string,string|number|boolean>;warnings:{code:string;message:string;page?:number}[];}
 export interface DocumentImage {id:string;name:string;mimeType:string;bytes:number;sha256:string;sourceName?:string;}
-export interface Document {id:string;name:string;status:'pending'|'processing'|'ready'|'review-needed'|'failed';error?:string;errorCode?:DocumentErrorCode;markdown:string;pages?:number;createdAt:string;secretReviewRequired:boolean;parseInfo?:DocumentParseInfo;irAssetId?:string;images?:DocumentImage[];}
+export interface Document {id:string;originId?:string;name:string;status:'pending'|'processing'|'ready'|'review-needed'|'failed';error?:string;errorCode?:DocumentErrorCode;markdown:string;pages?:number;createdAt:string;secretReviewRequired:boolean;parseInfo?:DocumentParseInfo;irAssetId?:string;images?:DocumentImage[];}
 export interface DocumentStructure {documentId:string;parseInfo?:DocumentParseInfo;blocks:unknown[];metadata:Record<string,unknown>;images:DocumentImage[];legacy:boolean;}
-export interface Citation {id:string;documentId:string;name:string;location:string;text:string;score?:number;sourceType?:'document'|'confirmation'|'scenario';sourceId?:string;}
+export interface Citation {id:string;documentId:string;name:string;location:string;text:string;score?:number;sourceType?:'document'|'confirmation'|'scenario';sourceId?:string;sourceFingerprint?:string;}
 export interface Chunk {id:string;documentId:string;text:string;location:string;vector?:number[];provenance?:{blockRange:[number,number];breadcrumb:string[];page?:number;pageMode?:'layout'|'section';charRange:[number,number]};}
-export interface Confirmation {id:string;question:string;assignee:string;answer:string;status:ConfirmationStatus;updatedAt:string;}
-export interface Scenario {id:string;title:string;condition:string;content:string;status:ScenarioStatus;approvedBy?:string;approvedAt?:string;sourceRevision:number;sources?:Citation[];templateId?:string;outputCheck?:{validated:boolean;previewed:boolean;checkedAt:string};}
+export interface Confirmation {id:string;originId?:string;question:string;assignee:string;answer:string;status:ConfirmationStatus;updatedAt:string;}
+export interface Scenario {id:string;originId?:string;title:string;condition:string;content:string;status:ScenarioStatus;approvedBy?:string;approvedAt?:string;sourceRevision:number;sources?:Citation[];templateId?:string;outputCheck?:{validated:boolean;previewed:boolean;checkedAt:string};}
 export interface CredentialAttachment {id:string;name:string;bytes:number;sha256:string;}
-export interface Credential {id:string;system:string;username:string;note:string;updatedAt:string;expiresAt?:string;deviceBound?:boolean;attachments?:CredentialAttachment[];}
-export interface WorkDetail {work:Work;steps:WorkStep[];documents:Document[];confirmations:Confirmation[];scenarios:Scenario[];credentials:Credential[];indexStatus?:{state:'ready'|'pending'|'failed';message:string};embedding?:{fingerprint:string;provider:'local'|'internal';model:string;dimensions:number};}
+export interface Credential {id:string;originId?:string;system:string;username:string;note:string;updatedAt:string;expiresAt?:string;deviceBound?:boolean;attachments?:CredentialAttachment[];}
+export interface WorkDetail {work:Work;steps:WorkStep[];documents:Document[];confirmations:Confirmation[];scenarios:Scenario[];credentials:Credential[];handover?:HandoverChecklist;indexStatus?:{state:'ready'|'pending'|'failed';message:string};embedding?:{fingerprint:string;provider:'local'|'internal';model:string;dimensions:number};}
 export interface Operation {kind:'documents'|'index'|'export'|'import'|'chat'|'connection';status:'idle'|'running'|'done'|'cancelled'|'failed';completed:number;total?:number;file?:string;message?:string;}
 export interface EmbeddingCheck {ok:boolean;provider:'local'|'internal';model:string;dimensions?:number;fallback:boolean;message:string;}
 export interface WorkInput {title:string;purpose:string;owner:string;cycle:string;inputs?:string;outputs?:string;systems?:string;}
 export interface CredentialInput {id?:string;system:string;username:string;note:string;secret:string;preserveSecret?:boolean;expiresAt?:string;deviceBound?:boolean;}
 export interface Answer {text:string;citations:Citation[];gaps:string[];mode:'ai'|'keyword';}
-export interface QuestionRecord {id:string;question:string;answer:Answer;createdAt:string;}
+export interface AnswerFreshness {state:'current'|'changed'|'unknown';sources:{documentId:string;name:string;state:'current'|'changed'|'removed'|'unreviewed'|'unknown'}[];}
+export interface QuestionRecord {id:string;originId?:string;conversationId?:string;parentId?:string;question:string;answer:Answer;createdAt:string;freshness?:AnswerFreshness;}
+export interface AskOptions {parentId?:string;}
 export interface RuntimeCheck {name:string;ready:boolean;detail:string;}
 export interface PackageOpenRequest {id:string;name:string;}
 export interface Bootstrap {settings:PublicSettings;works:Work[];checks:RuntimeCheck[];platform:string;pendingPackages?:PackageOpenRequest[];demoMode?:boolean;}
@@ -60,8 +65,18 @@ export interface WorkPackApi {
   getDocumentStructure(id:string,documentId:string):Promise<DocumentStructure>;
   getDocumentImage(id:string,documentId:string,imageId:string):Promise<{dataUrl:string;mimeType:string;name:string}>;
   search(id:string,query:string):Promise<Citation[]>;
-  ask(id:string,query:string):Promise<Answer>;
+  ask(id:string,query:string,options?:AskOptions):Promise<Answer>;
   listQuestions(id:string):Promise<QuestionRecord[]>;
+  saveHandoverItem(id:string,input:HandoverItemInput):Promise<WorkDetail>;
+  deleteHandoverItem(id:string,itemId:string):Promise<WorkDetail>;
+  listFolderMonitors(id:string):Promise<FolderMonitor[]>;
+  addFolderMonitor(id:string):Promise<FolderMonitor[]>;
+  scanFolderMonitors(id:string):Promise<FolderMonitor[]>;
+  removeFolderMonitor(id:string,monitorId:string):Promise<FolderMonitor[]>;
+  applyFolderChange(id:string,monitorId:string,changeId:string):Promise<WorkDetail>;
+  previewPackageComparison(id:string,password:string,requestId?:string):Promise<PackageComparisonPreview|null>;
+  applyPackageComparison(id:string,token:string,selectedKeys:string[]):Promise<WorkDetail>;
+  dismissPackageComparison(token:string):Promise<void>;
   saveConfirmation(id:string,input:Omit<Confirmation,'id'|'updatedAt'> & {id?:string}):Promise<WorkDetail>;
   saveScenario(id:string,input:Omit<Scenario,'id'|'sourceRevision'> & {id?:string}):Promise<WorkDetail>;
   generateScenario(id:string,title:string,condition:string,options?:{templateId?:string;sourceIds?:string[]}):Promise<WorkDetail>;
@@ -77,5 +92,5 @@ export interface WorkPackApi {
   dismissPackage(requestId:string):Promise<void>;
   rebuildIndex(id:string):Promise<WorkDetail>;
 }
-export const WORKPACK_METHODS = ['bootstrap','subscriptionStatus','subscriptionModels','loginSubscription','getModels','saveSettings','testConnection','testEmbedding','createWork','deleteWork','duplicateWork','updateWork','generateMissingQuestions','getWork','loadSampleWork','addDocuments','addDocumentFolder','deleteDocument','replaceDocument','retryDocument','getOperation','cancelOperation','reviewDocument','openDocument','getDocumentStructure','getDocumentImage','search','ask','listQuestions','saveConfirmation','saveScenario','generateScenario','previewScenario','exportScenario','saveCredential','attachCredentialFiles','exportCredentialFile','removeCredentialFile','revealCredential','exportWork','importWork','dismissPackage','rebuildIndex'] as const satisfies readonly (keyof WorkPackApi)[];
+export const WORKPACK_METHODS = ['bootstrap','subscriptionStatus','subscriptionModels','loginSubscription','getModels','saveSettings','testConnection','testEmbedding','createWork','deleteWork','duplicateWork','updateWork','generateMissingQuestions','getWork','loadSampleWork','addDocuments','addDocumentFolder','deleteDocument','replaceDocument','retryDocument','getOperation','cancelOperation','reviewDocument','openDocument','getDocumentStructure','getDocumentImage','search','ask','listQuestions','saveHandoverItem','deleteHandoverItem','listFolderMonitors','addFolderMonitor','scanFolderMonitors','removeFolderMonitor','applyFolderChange','previewPackageComparison','applyPackageComparison','dismissPackageComparison','saveConfirmation','saveScenario','generateScenario','previewScenario','exportScenario','saveCredential','attachCredentialFiles','exportCredentialFile','removeCredentialFile','revealCredential','exportWork','importWork','dismissPackage','rebuildIndex'] as const satisfies readonly (keyof WorkPackApi)[];
 declare global {interface Window {workpack?:WorkPackApi;workpackFiles?:{paths(files:File[]):string[]};workpackEvents?:{onPackageOpen(callback:(request:PackageOpenRequest)=>void):()=>void};}}

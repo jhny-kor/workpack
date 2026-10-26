@@ -8,9 +8,11 @@ import {encodeVector} from '../storage/vectors';
 import {seal,unseal} from '../storage/vault';
 import {checkTransferCancelled,openWorkpack,writeWorkpack,type TransferHooks,type WorkpackEntry,type WorkpackSource} from './container';
 import {isSupportedDocument} from '../../shared/document-formats';
+import {validateHandover} from '../../shared/handover';
 
 export interface TransferHost {saveFile(name:string,extension:string):Promise<string|null>;choosePackage():Promise<string|null>;}
-export const READER_VERSION='0.3.3';
+export const READER_VERSION='0.4.0';
+export interface ImportOptions {preserveSnapshot?:boolean;}
 const json=(value:unknown)=>Buffer.from(JSON.stringify(value));
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/iu.test(value);
 const text=(value:unknown):string=>{if(typeof value!=='string')throw new Error('업무 데이터의 문자열 형식이 올바르지 않습니다.');return value;};
@@ -59,6 +61,7 @@ function knownSource(detail:WorkDetail,documentId:string,active:boolean):boolean
 }
 function validateCitation(detail:WorkDetail,citation:Citation,active:boolean):void {
   object(citation);for(const value of [citation.id,citation.documentId,citation.name,citation.location,citation.text])text(value);
+  if(citation.sourceFingerprint!==undefined&&!digest(citation.sourceFingerprint))throw new Error('답변 근거의 지문이 올바르지 않습니다.');
   if(citation.score!==undefined&&!Number.isFinite(citation.score))throw new Error('매뉴얼 근거 점수가 올바르지 않습니다.');
   if(citation.sourceType!==undefined&&!['document','confirmation','scenario'].includes(citation.sourceType))throw new Error('매뉴얼 근거 종류가 올바르지 않습니다.');
   if(citation.sourceId!==undefined&&!uuid(citation.sourceId))throw new Error('매뉴얼 근거 식별자가 올바르지 않습니다.');
@@ -75,7 +78,8 @@ export async function exportWork(store:Store,host:TransferHost,id:string,passwor
   checkKey();const target=await host.saveFile(detail.work.title.replace(/[<>:"/\\|?*]/gu,'_').slice(0,180)+'.workpack','workpack');if(!target)return null;checkKey();
   const warnings=detail.documents.filter(d=>d.status!=='ready').map(d=>d.name+': 미검토 또는 처리 실패').concat(detail.confirmations.filter(q=>q.status!=='reviewed').map(q=>q.question+': 추가 확인 필요'));
   for(const credential of detail.credentials){if(credential.deviceBound)warnings.push(credential.system+': 장치에 귀속된 인증정보는 파일을 옮겨도 다른 PC에서 사용되지 않을 수 있습니다. 재발급 또는 장치 등록을 확인하세요.');if(credential.expiresAt&&Number.isFinite(Date.parse(credential.expiresAt))&&Date.parse(credential.expiresAt)<Date.now())warnings.push(credential.system+': 인증정보 유효기간이 지났습니다. 갱신 여부를 확인하세요.');}
-  const manifest={formatVersion:2,schemaVersion:1,appVersion:READER_VERSION,minReaderVersion:READER_VERSION,workId:id,snapshotId:randomUUID(),revision,title:detail.work.title,owner:detail.work.owner,exportedAt:new Date().toISOString(),containsCredentials:!!detail.credentials.length,counts:{documents:detail.documents.length,questions:detail.confirmations.length,questionHistory:questions.length,scenarios:detail.scenarios.length},unresolvedItems:warnings};
+  const modern=!!detail.work.lineageId||detail.handover!==undefined||[...detail.documents,...detail.confirmations,...detail.scenarios,...detail.credentials,...questions].some(item=>item.originId!==undefined)||questions.some(record=>record.conversationId!==undefined||record.parentId!==undefined||record.answer.citations.some(citation=>citation.sourceFingerprint!==undefined))||detail.scenarios.some(scenario=>scenario.sources?.some(citation=>citation.sourceFingerprint!==undefined));
+  const manifest={formatVersion:2,schemaVersion:1,appVersion:READER_VERSION,minReaderVersion:modern?READER_VERSION:'0.3.3',workId:id,snapshotId:randomUUID(),revision,title:detail.work.title,owner:detail.work.owner,exportedAt:new Date().toISOString(),containsCredentials:!!detail.credentials.length,counts:{documents:detail.documents.length,questions:detail.confirmations.length,questionHistory:questions.length,scenarios:detail.scenarios.length},unresolvedItems:warnings};
   const metadata=store.db.prepare('SELECT id,name FROM assets WHERE work_id=?').all(id) as {id:string;name:string}[];
   function* entries():Generator<WorkpackSource> {
       yield {name:'manifest.json',data:json(manifest)};yield {name:'knowledge.json',data:()=>{checkKey();return json({detail,chunks,questions});}};
@@ -90,7 +94,7 @@ export async function exportWork(store:Store,host:TransferHost,id:string,passwor
   await writeWorkpack(target,entries(),password,hooks);return {path:target,warnings};
 }
 
-export async function importWork(store:Store,host:TransferHost,password:string,hooks:TransferHooks={}):Promise<WorkDetail|null> {
+export async function importWork(store:Store,host:TransferHost,password:string,hooks:TransferHooks={},options:ImportOptions={}):Promise<WorkDetail|null> {
   text(password);checkTransferCancelled(hooks);const source=await host.choosePackage();if(!source)return null;const archive=await openWorkpack(source,password,hooks);
   try {
     const files=new Map(archive.entries.map(entry=>[entry.name,entry]));
@@ -103,6 +107,18 @@ export async function importWork(store:Store,host:TransferHost,password:string,h
     if(![1,2].includes(manifest.formatVersion)||manifest.schemaVersion!==1||!uuid(manifest.workId)||!uuid(manifest.snapshotId)||!d?.work||d.work.id!==manifest.workId||!Number.isSafeInteger(d.work.revision)||d.work.revision<0||!Array.isArray(d.documents)||!Array.isArray(data.chunks)||!Array.isArray(d.confirmations)||!Array.isArray(d.scenarios)||!Array.isArray(d.credentials)||!Array.isArray(d.steps)||!Array.isArray(secretRows))throw new Error('지원하지 않거나 손상된 업무 스키마입니다.');
     if(!unique(d.documents)||!unique(d.confirmations)||!unique(d.scenarios)||!unique(d.credentials)||!unique(data.chunks)||!unique(secretRows))throw new Error('패키지 식별자가 중복되거나 잘못되었습니다.');
     const questions=data.questions===undefined?[]:data.questions;if(!Array.isArray(questions)||!unique(questions))throw new Error('질문 기록 목록이 올바르지 않습니다.');
+    if(d.work.lineageId!==undefined&&!uuid(d.work.lineageId))throw new Error('업무 계보 식별자가 올바르지 않습니다.');
+    for(const items of [d.documents,d.confirmations,d.scenarios,d.credentials,questions]){const origins=new Set<string>();for(const item of items){const origin=item.originId??item.id;if(!uuid(origin)||origins.has(origin))throw new Error('업무 원본 식별자가 중복되거나 잘못되었습니다.');origins.add(origin);}}
+    const byQuestionId=new Map(questions.map(record=>[record.id,record])),completeQuestions=new Set<string>();
+    for(const record of questions){
+      const parent=record.parentId?byQuestionId.get(record.parentId):undefined;
+      if(record.conversationId!==undefined&&!uuid(record.conversationId)||record.parentId!==undefined&&(!record.conversationId||!uuid(record.parentId)||!parent||(parent.conversationId??parent.id)!==(record.conversationId??record.id)||record.parentId===record.id))throw new Error('대화 연결 정보가 올바르지 않습니다.');
+      const pending=new Set<string>();let current:QuestionRecord|undefined=record;
+      while(current&&!completeQuestions.has(current.id)){if(pending.has(current.id))throw new Error('대화 연결이 순환합니다.');pending.add(current.id);current=current.parentId?byQuestionId.get(current.parentId):undefined;}
+      for(const id of pending)completeQuestions.add(id);
+    }
+    if(d.handover!==undefined)d.handover=validateHandover(d.handover);
+    const sourceRevision=d.work.revision,sourceUpdatedAt=d.work.updatedAt;
     for(const record of questions){object(record);text(record.question);text(record.createdAt);if(!Number.isFinite(Date.parse(record.createdAt)))throw new Error('질문 기록 시간이 올바르지 않습니다.');object(record.answer);text(record.answer.text);if(!['ai','keyword'].includes(record.answer.mode)||!Array.isArray(record.answer.gaps)||!Array.isArray(record.answer.citations))throw new Error('질문 답변 기록 형식이 올바르지 않습니다.');for(const gap of record.answer.gaps)text(gap);for(const citation of record.answer.citations)validateCitation(d,citation,false);}
     for(const value of [d.work.title,d.work.purpose,d.work.owner,d.work.cycle,d.work.updatedAt])text(value);for(const value of [d.work.inputs,d.work.outputs,d.work.systems])if(value!==undefined)text(value);
     for(const step of d.steps){object(step);text(step.title);text(step.description);for(const value of [step.inputs,step.outputs,step.system])if(value!==undefined)text(value);}
@@ -124,14 +140,14 @@ export async function importWork(store:Store,host:TransferHost,password:string,h
     if(d.documents.some(doc=>doc.irAssetId&&!assetIds.has(doc.irAssetId)||doc.images?.some(image=>!assetIds.has(`image-${doc.id}-${image.id}`))))throw new Error('패키지에 문서 구조 또는 이미지가 누락되었습니다.');
     // 스키마에서 허용한 값만 새 업무로 복사합니다. 로컬 설정/개인 API 키는 이관하지 않습니다.
     const pickOptional=<T extends object>(value:T,keys:(keyof T)[])=>Object.fromEntries(keys.filter(key=>value[key]!==undefined).map(key=>[key,value[key]]));
-    d.work={id:randomUUID(),title:d.work.title+' · 가져온 사본',purpose:d.work.purpose,owner:d.work.owner,cycle:d.work.cycle,revision:d.work.revision,updatedAt:d.work.updatedAt,...pickOptional(d.work,['inputs','outputs','systems'])};
+    d.work={id:randomUUID(),lineageId:d.work.lineageId??d.work.id,title:d.work.title+(options.preserveSnapshot?'':' · 가져온 사본'),purpose:d.work.purpose,owner:d.work.owner,cycle:d.work.cycle,revision:d.work.revision,updatedAt:d.work.updatedAt,...pickOptional(d.work,['inputs','outputs','systems'])};
     d.steps=d.steps.map(item=>({title:item.title,description:item.description,...pickOptional(item,['inputs','outputs','system'])}));
-    d.documents=d.documents.map(item=>({id:item.id,name:item.name,status:item.status,markdown:item.markdown,createdAt:item.createdAt,secretReviewRequired:item.secretReviewRequired,...pickOptional(item,['pages','error','errorCode','parseInfo','irAssetId','images'])}));
-    d.confirmations=d.confirmations.map(item=>({id:item.id,question:item.question,answer:item.answer,assignee:item.assignee,status:item.status,updatedAt:item.updatedAt}));
+    d.documents=d.documents.map(item=>({id:item.id,originId:item.originId??item.id,name:item.name,status:item.status,markdown:item.markdown,createdAt:item.createdAt,secretReviewRequired:item.secretReviewRequired,...pickOptional(item,['pages','error','errorCode','parseInfo','irAssetId','images'])}));
+    d.confirmations=d.confirmations.map(item=>({id:item.id,originId:item.originId??item.id,question:item.question,answer:item.answer,assignee:item.assignee,status:item.status,updatedAt:item.updatedAt}));
     const chunkIds=new Map(data.chunks.map(chunk=>[chunk.id,randomUUID()]));
-    d.scenarios=d.scenarios.map(item=>({id:item.id,title:item.title,condition:item.condition,content:item.content,status:item.status,sourceRevision:item.sourceRevision,...pickOptional(item,['approvedBy','approvedAt','templateId']),...(item.outputCheck?{outputCheck:{validated:item.outputCheck.validated,previewed:item.outputCheck.previewed,checkedAt:item.outputCheck.checkedAt}}:{}),...(item.sources?{sources:item.sources.map(citation=>({id:chunkIds.get(citation.id)??citation.id,documentId:citation.documentId,name:citation.name,location:citation.location,text:citation.text,...pickOptional(citation,['score','sourceType','sourceId'])}))}:{})}));
-    d.credentials=d.credentials.map(item=>({id:item.id,system:item.system,username:item.username,note:item.note,updatedAt:item.updatedAt,...pickOptional(item,['expiresAt','deviceBound']),...(item.attachments?{attachments:item.attachments.map(a=>({id:a.id,name:a.name,bytes:a.bytes,sha256:a.sha256}))}:{})}));
-    for(const key of Object.keys(d))if(!['work','steps','documents','confirmations','scenarios','credentials','embedding'].includes(key))delete (d as unknown as Record<string,unknown>)[key];
+    d.scenarios=d.scenarios.map(item=>({id:item.id,originId:item.originId??item.id,title:item.title,condition:item.condition,content:item.content,status:item.status,sourceRevision:item.sourceRevision,...pickOptional(item,['approvedBy','approvedAt','templateId']),...(item.outputCheck?{outputCheck:{validated:item.outputCheck.validated,previewed:item.outputCheck.previewed,checkedAt:item.outputCheck.checkedAt}}:{}),...(item.sources?{sources:item.sources.map(citation=>({id:chunkIds.get(citation.id)??citation.id,documentId:citation.documentId,name:citation.name,location:citation.location,text:citation.text,...pickOptional(citation,['score','sourceType','sourceId','sourceFingerprint'])}))}:{})}));
+    d.credentials=d.credentials.map(item=>({id:item.id,originId:item.originId??item.id,system:item.system,username:item.username,note:item.note,updatedAt:item.updatedAt,...pickOptional(item,['expiresAt','deviceBound']),...(item.attachments?{attachments:item.attachments.map(a=>({id:a.id,name:a.name,bytes:a.bytes,sha256:a.sha256}))}:{})}));
+    for(const key of Object.keys(d))if(!['work','steps','documents','confirmations','scenarios','credentials','embedding','handover'].includes(key))delete (d as unknown as Record<string,unknown>)[key];
     if(d.embedding&&(!['local','internal'].includes(d.embedding.provider)||typeof d.embedding.fingerprint!=='string'||typeof d.embedding.model!=='string'||!Number.isSafeInteger(d.embedding.dimensions)||d.embedding.dimensions<1||data.chunks.some(chunk=>chunk.vector&&(chunk.vector.length!==d.embedding!.dimensions||!chunk.vector.some(n=>n!==0)))))delete d.embedding;else if(d.embedding)d.embedding={fingerprint:d.embedding.fingerprint,provider:d.embedding.provider,model:d.embedding.model,dimensions:d.embedding.dimensions};
     // 긴 자산 암호화/기록은 별도 DB에서 준비합니다. 공유 Store 트랜잭션 안에서 await하면
     // 다른 IPC의 쓰기까지 함께 롤백될 수 있으므로, 준비 단계에는 공유 트랜잭션을 열지 않습니다.
@@ -150,14 +166,16 @@ export async function importWork(store:Store,host:TransferHost,password:string,h
       store.db.prepare(`ATTACH DATABASE ? AS ${alias}`).run(stagingPath);attached=true;store.db.exec('BEGIN');
       try {
       store.saveWork(d,false);for(const row of secretRows)store.putSecret(d.work.id,row.id,row.secret);
-      for(const record of [...questions].reverse())store.putQuestion(d.work.id,{id:randomUUID(),question:record.question,createdAt:record.createdAt,answer:{text:record.answer.text,mode:record.answer.mode,gaps:record.answer.gaps,citations:record.answer.citations.map(citation=>({id:chunkIds.get(citation.id)??citation.id,documentId:citation.documentId,name:citation.name,location:citation.location,text:citation.text,...pickOptional(citation,['score','sourceType','sourceId'])}))}});
+      const recordIds=new Map(questions.map(record=>[record.id,randomUUID()])),conversationIds=new Map([...new Set(questions.map(record=>record.conversationId??record.id))].map(id=>[id,randomUUID()]));
+      for(const record of [...questions].reverse())store.putQuestion(d.work.id,{id:recordIds.get(record.id)!,originId:record.originId??record.id,conversationId:conversationIds.get(record.conversationId??record.id)!,...(record.parentId?{parentId:recordIds.get(record.parentId)!}:{}),question:record.question,createdAt:record.createdAt,answer:{text:record.answer.text,mode:record.answer.mode,gaps:record.answer.gaps,citations:record.answer.citations.map(citation=>({id:chunkIds.get(citation.id)??citation.id,documentId:citation.documentId,name:citation.name,location:citation.location,text:citation.text,...pickOptional(citation,['score','sourceType','sourceId','sourceFingerprint'])}))}});
       // JSON 메타데이터 조인으로 SQLite 바인딩 개수 제한 없이 암호문을 한 번에 게시합니다.
       // 이 짧은 원자적 게시 구간에는 await가 없고 전체 자산을 JS 메모리에 다시 적재하지 않습니다.
       const mapping=JSON.stringify(assets.map((asset,slot)=>({slot,id:asset.id,name:asset.name})));
       store.db.prepare(`INSERT INTO assets(id,work_id,name,cipher) SELECT json_extract(m.value,'$.id'),?,json_extract(m.value,'$.name'),a.cipher FROM json_each(?) AS m JOIN ${alias}.assets AS a ON a.slot=json_extract(m.value,'$.slot')`).run(d.work.id,mapping);
       let changed=false;for(const chunk of data.chunks){if(!knownSource(d,chunk.documentId,true)){changed=true;continue;}const id=chunkIds.get(chunk.id)!,safe=store.sanitize(d.work.id,chunk.text),location=store.sanitize(d.work.id,chunk.location);if(safe!==chunk.text)changed=true;const provenance=chunk.provenance?{...chunk.provenance,breadcrumb:chunk.provenance.breadcrumb.map(value=>store.sanitize(d.work.id,value))}:undefined;store.db.prepare('INSERT INTO chunks VALUES(?,?,?,?,?,?,?)').run(id,d.work.id,chunk.documentId,safe,location,chunk.vector&&safe===chunk.text?encodeVector(chunk.vector):null,provenance?JSON.stringify(provenance):null);store.db.prepare('INSERT INTO chunk_search VALUES(?,?,?)').run(id,d.work.id,safe);}
       for(const doc of d.documents){doc.markdown=store.sanitize(d.work.id,doc.markdown);if(doc.parseInfo)for(const warning of doc.parseInfo.warnings)warning.message=store.sanitize(d.work.id,warning.message);if(doc.images)for(const image of doc.images)if(image.sourceName)image.sourceName=store.sanitize(d.work.id,image.sourceName);}for(const q of d.confirmations){q.question=store.sanitize(d.work.id,q.question);q.answer=store.sanitize(d.work.id,q.answer);}for(const s of d.scenarios){s.content=store.sanitize(d.work.id,s.content);if(s.sources)for(const citation of s.sources){citation.name=store.sanitize(d.work.id,citation.name);citation.location=store.sanitize(d.work.id,citation.location);citation.text=store.sanitize(d.work.id,citation.text);}}
-      if(changed)delete d.embedding;const settings=store.getSettings(),matches=!!d.embedding&&d.embedding.provider===settings.embeddingProvider&&d.embedding.model===settings.embeddingModel;d.indexStatus=matches?{state:'ready',message:'이관된 검색 데이터 준비됨'}:{state:'pending',message:d.embedding?'현재 PC의 검색 모델과 달라 재생성이 필요합니다.':'검색 데이터 재생성 필요'};checkTransferCancelled(hooks);store.saveWork(d,false);store.db.exec('COMMIT');
+      if(d.handover)for(const item of d.handover.items){item.title=store.sanitize(d.work.id,item.title);item.assignee=store.sanitize(d.work.id,item.assignee);item.note=store.sanitize(d.work.id,item.note);if(item.checkedBy)item.checkedBy=store.sanitize(d.work.id,item.checkedBy);}
+      if(changed)delete d.embedding;const settings=store.getSettings(),matches=!!d.embedding&&d.embedding.provider===settings.embeddingProvider&&d.embedding.model===settings.embeddingModel;d.indexStatus=matches?{state:'ready',message:'이관된 검색 데이터 준비됨'}:{state:'pending',message:d.embedding?'현재 PC의 검색 모델과 달라 재생성이 필요합니다.':'검색 데이터 재생성 필요'};checkTransferCancelled(hooks);store.saveWork(d,false);if(options.preserveSnapshot){d.work.revision=sourceRevision;d.work.updatedAt=sourceUpdatedAt;store.db.prepare('UPDATE works SET payload=? WHERE id=?').run(JSON.stringify(d),d.work.id);}store.db.exec('COMMIT');
       }catch(error){store.db.exec('ROLLBACK');throw error;}return d;
     }finally{staging?.close();if(attached)store.db.exec(`DETACH DATABASE ${alias}`);rmSync(stagingRoot,{recursive:true,force:true});}
   }finally{await archive.dispose();}

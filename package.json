@@ -1,7 +1,7 @@
 {
   "name": "workpack-desktop",
   "productName": "WorkPack",
-  "version": "0.3.4",
+  "version": "0.4.0",
   "private": true,
   "allowScripts": {
     "electron-winstaller@5.4.4": true,
@@ -24,6 +24,7 @@
     "test": "vitest run",
     "test:ui": "playwright test",
     "test:desktop": "npm run build && tsx scripts/smoke-electron.ts",
+    "test:desktop:evolution": "npm run build && tsx scripts/smoke-evolution.ts",
     "lint": "eslint src scripts tests",
     "package": "npm run build && electron-forge package",
     "make:windows": "tsx scripts/windows-build.ts",

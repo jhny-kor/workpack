@@ -31,6 +31,12 @@ function legacy(value: string, vector = '[0.1234567890123456,1]') {
 afterEach(() => { for (const store of stores.splice(0)) store.close();for (const value of roots.splice(0)) rmSync(value, { recursive: true, force: true }); });
 
 describe('버전별 DB 업데이트와 복구', () => {
+  it('v5 자료를 백업하고 업무·질문·비밀값을 유지한 채 로컬 폴더 저장소를 추가한다',()=>{
+    const value=root(),initial=open(value),work=initial.createWork({title:'기존 업무',purpose:'인계',owner:'담당자',cycle:'매월'});
+    initial.putSecret(work.work.id,'test-secret','합성 비밀값');const record={id:'record',question:'기존 질문',createdAt:new Date().toISOString(),answer:{text:'기존 답변',citations:[],gaps:[],mode:'keyword' as const}};initial.putQuestion(work.work.id,record);
+    initial.db.exec('DROP TABLE folder_monitors; PRAGMA user_version=5;');initial.close();stores.splice(stores.indexOf(initial),1);
+    const updated=open(value);expect(updated.getWork(work.work.id)).toEqual(work);expect(updated.listQuestions(work.work.id)).toEqual([record]);expect(updated.reveal(work.work.id,'test-secret')).toBe('합성 비밀값');expect(updated.db.prepare('SELECT count(*) AS n FROM folder_monitors').get()).toMatchObject({n:0});expect(readdirSync(join(value,'backups')).some(file=>file.startsWith('knowledge-v5-'))).toBe(true);
+  });
   it('신규 저장소는 현재 스키마이며 벡터와 청크 위치 구조를 손실 없이 보관한다', () => {
     const store = open(root()), work = store.createWork({ title: '업무', purpose: '', owner: '', cycle: '' });
     const chunk = { id: 'chunk', documentId: 'doc', text: '정산', location: '2쪽', vector: [0.1234567890123456, 1], provenance: { blockRange: [1, 3] as [number, number], breadcrumb: ['정산'], page: 2, pageMode: 'layout' as const, charRange: [0, 2] as [number, number] } };

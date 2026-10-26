@@ -8,6 +8,7 @@ import { Badge, Busy, Field, MdText, Modal, Note, useRun } from './ui';
 import { SCENARIO_LABEL, fmtDate, summarize } from './util';
 import { AiForm, SearchForm, type Draft } from './onboarding';
 import { IndexStatus, OperationStatus, PendingPackages, SourceLink } from './features';
+import {PackageComparisonPanel} from './package-comparison';
 
 function NoWork() {
   return <div className="empty">선택된 업무가 없습니다.</div>;
@@ -343,6 +344,7 @@ export function Transfer() {
       </div>
       {local && <Note tone="fail">{local}</Note>}
       {msg && <Note tone={msg.tone}>{msg.text}{msg.warnings?.map((w, i) => <div key={i}>{w}</div>)}</Note>}
+      <PackageComparisonPanel key={d.work.id} requestId={selectedPackage||undefined} />
     </>
   );
 }
