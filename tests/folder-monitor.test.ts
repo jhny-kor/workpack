@@ -1,10 +1,13 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as fsPromises from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { FolderMonitorStore, type PreparedFolderChange } from '../src/main/documents/folder-monitor';
 import { Store } from '../src/main/storage/store';
+
+vi.mock('node:fs/promises', { spy: true });
 
 const roots: string[] = [], stores: Store[] = [];
 const protection = { encrypt: (value: string) => Buffer.from(value), decrypt: (value: Uint8Array) => Buffer.from(value).toString() };
@@ -36,7 +39,7 @@ function commitDocument(store: Store, change: PreparedFolderChange) {
   return id;
 }
 
-afterEach(() => { for (const store of stores.splice(0)) store.close(); for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+afterEach(() => { vi.restoreAllMocks(); vi.mocked(fsPromises.readdir).mockReset(); for (const store of stores.splice(0)) store.close(); for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
 describe('로컬 문서 폴더 변경 확인', () => {
   it('지원 문서를 재귀 확인하고 새 파일만 알리며 문서·검색 상태를 자동으로 바꾸지 않는다', async () => {
@@ -94,14 +97,35 @@ describe('로컬 문서 폴더 변경 확인', () => {
     expect(store.getWork(id).documents).toHaveLength(1);
   });
 
-  it('심볼릭 링크 원본과 하위 폴더를 따라가지 않고 다른 업무의 모니터는 사용할 수 없다', async () => {
-    const { root, source, store, id, monitors } = fixture();
-    const outside = path.join(root, '외부.md'); writeFileSync(outside, '외부 내용');
-    symlinkSync(outside, path.join(source, '링크.md'));
-    const external = path.join(root, '외부폴더'); mkdirSync(external); writeFileSync(path.join(external, '외부자료.md'), '외부 자료'); symlinkSync(external, path.join(source, '외부폴더'));
+  it('파일 심볼릭 링크 항목은 내용을 읽거나 변경 목록에 넣지 않는다', async () => {
+    const { source, id, monitors } = fixture();
+    writeFileSync(path.join(source, '링크.md'), '따라가면 안 되는 내용');
+    writeFileSync(path.join(source, '일반.md'), '일반 문서');
+    const entries = await fsPromises.readdir(source, { withFileTypes: true });
+    const linkEntry = entries.find(entry => entry.name === '링크.md')!;
+    // Model the directory entry without requiring Windows symlink privileges.
+    // Keep the backing file readable so a missing link guard fails the assertion.
+    vi.spyOn(linkEntry, 'isSymbolicLink').mockReturnValue(true);
+    vi.mocked(fsPromises.readdir).mockImplementationOnce((async () => entries) as unknown as typeof fsPromises.readdir);
+    expect((await monitors.add(id, source))[0].changes.map(change => change.relativePath)).toEqual(['일반.md']);
+  });
+
+  it('실제 하위 폴더 링크를 따라가지 않고 링크 폴더 자체도 등록하지 않는다', async () => {
+    const { root, source, id, monitors } = fixture();
+    const external = path.join(root, '외부폴더'); mkdirSync(external);
+    writeFileSync(path.join(external, '외부자료.md'), '외부 자료');
+    const link = path.join(source, '외부폴더');
+    // Windows directory junctions do not require file-symlink privileges.
+    symlinkSync(external, link, process.platform === 'win32' ? 'junction' : 'dir');
     expect((await monitors.add(id, source))[0].changes).toEqual([]);
+    await expect(monitors.add(id, link)).rejects.toThrow('일반 문서 폴더');
+  });
+
+  it('다른 업무의 모니터는 사용할 수 없다', async () => {
+    const { source, store, id, monitors } = fixture();
+    const monitor = (await monitors.add(id, source))[0];
     const other = store.createWork({ title: '다른 업무', purpose: '', owner: '', cycle: '' });
-    expect(() => monitors.remove(other.work.id, monitors.list(id)[0].id)).toThrow('폴더');
+    expect(() => monitors.remove(other.work.id, monitor.id)).toThrow('폴더');
     expect(store.getWork(id).documents).toEqual([]);
   });
 
