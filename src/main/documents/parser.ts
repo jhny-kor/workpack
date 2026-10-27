@@ -1,3 +1,4 @@
+import type { MarkdownToHwpxOptions } from 'kordoc';
 import { Worker } from 'node:worker_threads';
 import { resolve } from 'node:path';
 import type { Chunk, DocumentErrorCode, DocumentImage, DocumentParseInfo } from '../../shared/contracts';
@@ -32,7 +33,8 @@ export async function parseDocument(bytes: Uint8Array, name: string,signal?:Abor
   return runWorker<ParsedDocument>({ task: 'parse', bytes, name, password:options?.password },signal);
 }
 
-export async function generateHwpx(markdown: string): Promise<Uint8Array> {
+export type HwpxExportOptions = Pick<MarkdownToHwpxOptions, 'gongmun'|'page'|'theme'|'images'>;
+export async function generateHwpx(markdown: string, options?:HwpxExportOptions, signal?:AbortSignal): Promise<Uint8Array> {
   if (!markdown.trim()) throw new Error('빈 매뉴얼은 출력할 수 없습니다.');
-  return runWorker<Uint8Array>({ task: 'generate', markdown });
+  return runWorker<Uint8Array>({ task: 'generate', markdown, options },signal);
 }

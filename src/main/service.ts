@@ -23,6 +23,8 @@ import {saveHandoverItem as saveHandover,deleteHandoverItem as deleteHandover} f
 import {FolderMonitorStore} from './documents/folder-monitor';
 import type {FolderMonitor} from '../shared/folder-monitor';
 import {PackageComparisons} from './workpack/comparison';
+import {ExportDocuments,type ExportHooks} from './exports/workspace';
+import type {ExportGenerationOptions,HandoverDraft,FolderPlan} from '../shared/export-documents';
 export interface Host {chooseDocuments():Promise<string[]>;chooseFolder?():Promise<string|null>;chooseCredentialFiles?():Promise<string[]>;saveFile(name:string,extension:string):Promise<string|null>;choosePackage(requestId?:string):Promise<string|null>;pendingPackages?():PackageOpenRequest[];consumePackage?(requestId?:string):void;dismissPackage?(requestId:string):void;runtimeChecks?():Promise<RuntimeCheck[]>;openPlaintext(name:string,bytes:Uint8Array):Promise<void>;platform:string;demoMode?:boolean;}
 const json=(value:unknown)=>Buffer.from(JSON.stringify(value));
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value);
@@ -40,11 +42,12 @@ export class Service implements WorkPackApi {
   private chatSettingsGeneration=0;
   private folderMonitors:FolderMonitorStore;
   private packageComparisons:PackageComparisons;
+  private exportDocuments:ExportDocuments;
   private comparisonRequests=new Map<string,string>();
   private folderScans=new Map<string,{controller:AbortController;promise:Promise<FolderMonitor[]>}>();
   private chatSignature(settings:AppSettings,key:string){return createHash('sha256').update(JSON.stringify([subscriptionMode(settings)?'subscription':'api',subscriptionMode(settings)?settings.subscriptionProvider:apiProvider(settings),subscriptionMode(settings)?'':apiBaseUrl(settings),settings.model,settings.caPath??'',settings.allowExternalAi??false,subscriptionMode(settings)?'':key,settings.openaiOrganizationId??'',settings.openaiProjectId??'',settings.anthropicWorkspaceId??'',settings.reasoningEffort??''])).digest('hex');}
   private publicSettings(){const settings=this.store.getSettings();return {...settings,connectionCheck:this.connectionChecks.get(this.chatSignature(settings,this.store.apiKey()))??{state:'unverified' as const}};}
-  constructor(readonly store:Store,private host:Host){this.folderMonitors=new FolderMonitorStore(store);this.packageComparisons=new PackageComparisons(store);}
+  constructor(readonly store:Store,private host:Host){this.folderMonitors=new FolderMonitorStore(store);this.packageComparisons=new PackageComparisons(store);this.exportDocuments=new ExportDocuments(store,host);}
   dispose(){for(const op of this.operations.values())op.controller.abort();for(const scan of this.folderScans.values())scan.controller.abort();this.packageComparisons.dispose();this.comparisonRequests.clear();}
   private ensureIdle(id:string){if(this.operations.get(id)?.state.status==='running'||this.operations.get('')?.state.status==='running'||this.importIndexId===id)throw new Error('처리 중인 작업을 완료하거나 취소한 뒤 다시 시도하세요.');}
   private begin(kind:Operation['kind'],id='',total?:number){if(this.operations.get(id)?.state.status==='running')throw new Error('이미 처리 중인 작업이 있습니다. 완료하거나 취소한 뒤 다시 시도하세요.');const operation={state:{kind,status:'running',completed:0,...(total!==undefined?{total}:{})} as Operation,controller:new AbortController()};this.operations.set(id,operation);return operation;}
@@ -149,6 +152,18 @@ export class Service implements WorkPackApi {
     this.ensureIdle(id);text(token);if(!Array.isArray(selectedKeys)||selectedKeys.some(key=>typeof key!=='string'))throw new Error('반영할 변경 항목을 선택하세요.');const op=this.begin('import');
     try{this.packageComparisons.apply(text(id),token,selectedKeys);const requestId=this.comparisonRequests.get(token);this.comparisonRequests.delete(token);this.finish(op);if(requestId)try{this.host.consumePackage?.(requestId);}catch{op.state.message='선택한 변경은 저장되었습니다. 파일 열기 요청 정리는 다시 확인하세요.';}return this.autoIndex(id);}catch(error){this.finish(op,error);throw error;}
   }
+  async getExportWorkspace(id:string){return this.exportDocuments.get(text(id));}
+  private async outputOperation<T>(id:string,task:(hooks:ExportHooks)=>Promise<T>):Promise<T>{
+    text(id);this.store.getWork(id);this.ensureIdle(id);let committed=false;const op=this.begin('export',id),signature=this.settingsSignature(),settings=this.store.getSettings(),key=this.store.apiKey();
+    const guard=()=>{this.cancelled(op.controller.signal);if(signature!==this.settingsSignature())throw new Error('작업 중 AI 설정이 변경되었습니다. 다시 시도하세요.');};
+    try{const result=await task({signal:op.controller.signal,guard,onCommitted:()=>{committed=true;},respond:async(system,user)=>{guard();const response=await this.respond(settings,key,system,user,op.controller.signal);guard();return this.store.sanitize(id,response);},onProgress:(message,completed,total)=>{if(!committed)guard();Object.assign(op.state,{message:this.store.sanitize(id,message),completed,total});}});if(!committed)this.cancelled(op.controller.signal);this.finish(op);if(committed)op.state.status='done';return result;}catch(error){this.finish(op,error);throw error;}finally{if(this.queuedIndexes.has(id))await this.autoIndex(id);}
+  }
+  async generateHandoverDraft(id:string,options:ExportGenerationOptions){return this.outputOperation(id,hooks=>this.exportDocuments.generateReport(id,options,hooks));}
+  async saveHandoverDraft(id:string,draft:HandoverDraft){this.ensureIdle(id);return this.exportDocuments.saveReport(text(id),draft);}
+  async exportHandoverDocument(id:string){return this.outputOperation(id,hooks=>this.exportDocuments.exportReport(id,hooks));}
+  async generateFolderPlan(id:string,options:ExportGenerationOptions){return this.outputOperation(id,hooks=>this.exportDocuments.generateFolders(id,options,hooks));}
+  async saveFolderPlan(id:string,plan:FolderPlan){this.ensureIdle(id);return this.exportDocuments.saveFolders(text(id),plan);}
+  async exportFolderPlan(id:string,options:{acknowledgeOriginals:boolean}){return this.outputOperation(id,hooks=>this.exportDocuments.exportFolders(id,options,hooks));}
   async dismissPackageComparison(token:string){this.packageComparisons.dismiss(text(token));this.comparisonRequests.delete(token);}
   async loadSampleWork(){
     const detail=this.store.createWork({title:'월말 정산 업무 · 예시',purpose:'합성 자료로 앱 기능을 연습하는 업무입니다. 실제 회사 업무가 아닙니다.',owner:'예시 담당자',cycle:'매월 말일'});

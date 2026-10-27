@@ -24,6 +24,7 @@
     "test": "vitest run",
     "test:ui": "playwright test",
     "test:desktop": "npm run build && tsx scripts/smoke-electron.ts",
+    "test:desktop:exports": "npm run build && tsx scripts/smoke-exports.ts",
     "test:desktop:evolution": "npm run build && tsx scripts/smoke-evolution.ts",
     "lint": "eslint src scripts tests",
     "package": "npm run build && electron-forge package",

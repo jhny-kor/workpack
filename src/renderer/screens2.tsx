@@ -9,6 +9,7 @@ import { SCENARIO_LABEL, fmtDate, summarize } from './util';
 import { AiForm, SearchForm, type Draft } from './onboarding';
 import { IndexStatus, OperationStatus, PendingPackages, SourceLink } from './features';
 import {PackageComparisonPanel} from './package-comparison';
+import { ExportDocuments } from './export-documents';
 
 function NoWork() {
   return <div className="empty">선택된 업무가 없습니다.</div>;
@@ -283,6 +284,7 @@ export function Transfer() {
   const c = useCtx();
   const d = c.detail;
   const { busy, error, run } = useRun();
+  const [documentBusy, setDocumentBusy] = useState(false);
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');
   const [ipw, setIpw] = useState('');
@@ -314,6 +316,7 @@ export function Transfer() {
   return (
     <>
       <div className="page-head"><div><h1>업무 이관</h1><p className="lead">업무 전체를 암호화된 .workpack 파일 하나로 넘기거나 받은 파일을 가져옵니다.</p></div></div>
+      <ExportDocuments key={'exports-' + d.work.id} disabled={busy !== null} onBusyChange={setDocumentBusy} />
       {error && <Note tone="fail">{error}</Note>}
       <OperationStatus active={busy === 'exp' || busy === 'imp'} />
       <div className="grid2">
@@ -333,13 +336,13 @@ export function Transfer() {
           <Field id="tp" label="암호 (10자 이상)"><input id="tp" type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" /></Field>
           <Field id="tp2" label="암호 재입력"><input id="tp2" type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" /></Field>
           <Note tone="warn">암호를 잃어버리면 복구할 수 없습니다. 암호는 파일과 별도로 안전하게 전달하세요. 같은 이름의 기존 파일을 덮어쓰지 않습니다.</Note>
-          <div><button className="btn pri" onClick={exportIt} disabled={busy !== null}><Busy on={busy === 'exp'}>내보내기</Busy></button></div>
+          <div><button className="btn pri" onClick={exportIt} disabled={busy !== null || documentBusy}><Busy on={busy === 'exp'}>내보내기</Busy></button></div>
         </section>
         <section className="card form">
           <h2>가져오기</h2>
-          <PendingPackages selected={selectedPackage} onSelect={setSelectedPackage} disabled={busy !== null} />
+          <PendingPackages selected={selectedPackage} onSelect={setSelectedPackage} disabled={busy !== null || documentBusy} />
           <Field id="ip" label="파일 암호" hint="암호를 입력한 뒤 파일 선택 창에서 .workpack 파일을 고릅니다."><input id="ip" type="password" value={ipw} onChange={(e) => setIpw(e.target.value)} autoComplete="off" /></Field>
-          <div><button className="btn" onClick={importIt} disabled={busy !== null}><Busy on={busy === 'imp'}>가져오기</Busy></button></div>
+          <div><button className="btn" onClick={importIt} disabled={busy !== null || documentBusy}><Busy on={busy === 'imp'}>가져오기</Busy></button></div>
         </section>
       </div>
       {local && <Note tone="fail">{local}</Note>}

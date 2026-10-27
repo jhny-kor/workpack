@@ -31,6 +31,13 @@ function legacy(value: string, vector = '[0.1234567890123456,1]') {
 afterEach(() => { for (const store of stores.splice(0)) store.close();for (const value of roots.splice(0)) rmSync(value, { recursive: true, force: true }); });
 
 describe('버전별 DB 업데이트와 복구', () => {
+  it('v6 업무와 질문을 보존하고 로컬 출력 초안 저장소로 백업 이행한다',()=>{
+    const value=root(),initial=open(value),work=initial.createWork({title:'기존 업무',purpose:'인계',owner:'담당자',cycle:'매월'});
+    initial.putQuestion(work.work.id,{id:'legacy-question',question:'기존 질문',createdAt:new Date().toISOString(),answer:{text:'기존 답변',citations:[],gaps:[],mode:'keyword'}});
+    initial.db.exec('DROP TABLE export_drafts; PRAGMA user_version=6;');initial.close();stores.splice(stores.indexOf(initial),1);
+    const updated=open(value);expect(updated.getWork(work.work.id)).toEqual(work);expect(updated.listQuestions(work.work.id)).toHaveLength(1);expect(updated.db.prepare('SELECT count(*) AS n FROM export_drafts').get()).toMatchObject({n:0});expect(readdirSync(join(value,'backups')).some(file=>file.startsWith('knowledge-v6-'))).toBe(true);
+  });
+
   it('v5 자료를 백업하고 업무·질문·비밀값을 유지한 채 로컬 폴더 저장소를 추가한다',()=>{
     const value=root(),initial=open(value),work=initial.createWork({title:'기존 업무',purpose:'인계',owner:'담당자',cycle:'매월'});
     initial.putSecret(work.work.id,'test-secret','합성 비밀값');const record={id:'record',question:'기존 질문',createdAt:new Date().toISOString(),answer:{text:'기존 답변',citations:[],gaps:[],mode:'keyword' as const}};initial.putQuestion(work.work.id,record);

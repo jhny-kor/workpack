@@ -7,6 +7,7 @@ import { CLAUDE_SUBSCRIPTION_MODELS } from '../shared/subscription-models';
 import { getHandoverChecklist, validateHandover } from '../shared/handover';
 import type { FolderMonitor } from '../shared/folder-monitor';
 import type { PackageComparisonPreview } from '../shared/package-comparison';
+import type { ExportSource, FolderPlan, HandoverDraft } from '../shared/export-documents';
 
 /** 브라우저 미리보기 전용 예시 어댑터. 모든 값은 소스 내 합성 데이터이며 메모리에만 존재합니다. */
 const PV = '[디자인 미리보기 · 예시 데이터]';
@@ -93,6 +94,8 @@ export function createPreviewApi(): WorkPackApi {
   const questions = new Map<string, QuestionRecord[]>();
   const folders = new Map<string, FolderMonitor[]>();
   const comparisons = new Map<string, { preview: PackageComparisonPreview; baseline: string; incoming: WorkDetail }>();
+  const reports = new Map<string, HandoverDraft>();
+  const folderPlans = new Map<string, FolderPlan>();
   const secrets: Record<string, string> = { ...first.secrets };
   let settings: PublicSettings = {
     baseUrl: '', model: '', embeddingProvider: 'local', embeddingModel: 'Xenova/multilingual-e5-small',connectionMode:'api',apiProvider:'local',subscriptionProvider:'codex',allowExternalAi:false,
@@ -126,6 +129,17 @@ export function createPreviewApi(): WorkPackApi {
     return [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, '0')).join('');
   };
   const snapshot = (id: string) => JSON.stringify({ detail: get(id), questions: questions.get(id) ?? [] });
+  const exportSources = (id: string): ExportSource[] => {
+    const detail = get(id);
+    return [
+      ...detail.documents.map(document => ({ id: document.id, name: document.name, kind: 'document' as const, ready: document.status === 'ready' && !document.secretReviewRequired, status: document.secretReviewRequired ? '비밀값 검토 필요' : document.status === 'ready' ? '검토 완료' : document.status === 'failed' ? '처리 실패' : '검토·처리 필요' })),
+      ...detail.confirmations.map(item => ({ id: 'confirmation-' + item.id, name: item.question, kind: 'confirmation' as const, ready: item.status === 'reviewed', status: item.status === 'reviewed' ? '담당자 검토 완료' : '담당자 확인 필요' })),
+      ...detail.scenarios.map(item => ({ id: 'scenario-' + item.id, name: item.title, kind: 'scenario' as const, ready: item.status === 'approved', status: item.status === 'approved' ? '승인된 매뉴얼' : '미승인·재검토' })),
+    ];
+  };
+  const exportSnapshot = (id: string) => fingerprint(get(id));
+  const assertExportFresh = async (id: string, expected: string) => { if (await exportSnapshot(id) !== expected) throw new Error('업무 자료가 변경되었습니다. 최신 자료로 다시 생성하세요.'); };
+
 
   return {
     async subscriptionStatus(provider) { await wait(); return { provider,installed:false,authenticated:false,message:`${PV} 실제 CLI 설치·로그인 상태를 검사하지 않았습니다.` }; },
@@ -166,7 +180,7 @@ export function createPreviewApi(): WorkPackApi {
       return clone(d);
     },
     async updateWork(id, input) { await wait(); const d = get(id); const { steps, ...work } = input; d.work = { ...d.work, ...work }; d.steps = clone(steps); touch(d); return out(id); },
-    async deleteWork(id, expectedTitle) { await wait(); const d = get(id); if (expectedTitle !== d.work.title) throw new Error('삭제할 업무 이름을 정확히 입력하세요.'); if (operations.get(id)?.status === 'running') throw new Error('진행 중인 작업을 마친 뒤 삭제하세요.'); works.delete(id); operations.delete(id);questions.delete(id);folders.delete(id);for (const [token, comparison] of comparisons) if (comparison.preview.targetId === id) comparisons.delete(token); },
+    async deleteWork(id, expectedTitle) { await wait(); const d = get(id); if (expectedTitle !== d.work.title) throw new Error('삭제할 업무 이름을 정확히 입력하세요.'); if (operations.get(id)?.status === 'running') throw new Error('진행 중인 작업을 마친 뒤 삭제하세요.'); works.delete(id); operations.delete(id);questions.delete(id);folders.delete(id);reports.delete(id);folderPlans.delete(id);for (const [token, comparison] of comparisons) if (comparison.preview.targetId === id) comparisons.delete(token); },
     async duplicateWork(id) { await wait(); const d = out(id); d.work.id = nid('pv-work'); d.work.title += ' (복사본)'; d.work.revision = 1; touch(d); works.set(d.work.id, d);questions.set(d.work.id, clone(questions.get(id) ?? [])); return clone(d); },
     async getWork(id) { await wait(100); return out(id); },
     async loadSampleWork() { await wait(); const s = seed().detail; s.work.id = nid('pv-work'); works.set(s.work.id, s); return clone(s); },
@@ -341,6 +355,26 @@ export function createPreviewApi(): WorkPackApi {
     async exportCredentialFile() { await wait(); return { path: '(미리보기: 실제 인증서 파일을 저장하지 않았습니다)' }; },
     async removeCredentialFile(id, credentialId, attachmentId) { await wait(); const d = get(id); const cr = d.credentials.find(x => x.id === credentialId); if (!cr) throw new Error('계정을 찾지 못했습니다.'); cr.attachments = cr.attachments?.filter(x => x.id !== attachmentId); return out(id); },
     async revealCredential(_id, credentialId) { await wait(200); return secrets[credentialId] ?? ''; },
+    async getExportWorkspace(id) {
+      await wait(100);
+      const snapshot = await exportSnapshot(id), report = reports.get(id) ?? null, plan = folderPlans.get(id) ?? null;
+      return clone({ snapshot, aiReady: false, sources: exportSources(id), report, folders: plan, reportStale: !!report && report.snapshot !== snapshot, foldersStale: !!plan && plan.snapshot !== snapshot });
+    },
+    async generateHandoverDraft(id, options) {
+      await operation(id, 'export');
+      const detail = get(id), sources = exportSources(id).filter(source => source.ready && options.sourceIds.includes(source.id));
+      const draft: HandoverDraft = { snapshot: await exportSnapshot(id), createdAt: nowIso(), updatedAt: nowIso(), mode: 'template', sourceIds: sources.map(source => source.id), warnings: [`${PV} 실제 AI 작성·HWPX 검증은 하지 않았습니다.`], markdown: `# ${detail.work.title} 인수인계서\n\n${PV}\n\n## 목차\n1. 업무 개요\n2. 수행 절차\n3. 확인 필요 사항\n4. 자료·출처\n\n## 업무 개요\n${detail.work.purpose || '확인 필요'}\n\n담당: ${detail.work.owner || '확인 필요'}\n주기: ${detail.work.cycle || '확인 필요'}\n\n## 수행 절차\n${detail.steps.map((step, index) => `${index + 1}. ${step.title}: ${step.description}`).join('\n') || '확인 필요'}\n\n## 확인 필요 사항\n${detail.confirmations.filter(item => item.status !== 'reviewed').map(item => '- ' + item.question).join('\n') || '- 담당자의 최종 검토가 필요합니다.'}\n\n## 자료·출처\n${sources.map((source, index) => `[${index + 1}] ${source.name} · 검토된 예시 자료`).join('\n') || '선택한 근거 없음'}` };
+      reports.set(id, clone(draft)); return clone(draft);
+    },
+    async saveHandoverDraft(id, draft) { await wait(); await assertExportFresh(id, draft.snapshot); const next = { ...clone(draft), updatedAt: nowIso() }; reports.set(id, next); return clone(next); },
+    async exportHandoverDocument(id) { const report = reports.get(id); if (!report) throw new Error('초안을 먼저 만드세요.'); await assertExportFresh(id, report.snapshot); await operation(id, 'export'); return { path: '(미리보기: 실제 HWPX를 저장하지 않았습니다)', warnings: [`${PV} 실제 문서 생성·검증은 하지 않았습니다.`] }; },
+    async generateFolderPlan(id) {
+      await operation(id, 'export'); const detail = get(id);
+      const plan: FolderPlan = { snapshot: await exportSnapshot(id), createdAt: nowIso(), updatedAt: nowIso(), mode: 'template', rootName: detail.work.title.replace(/[<>:"/\\|?*]/g, '_') + '_인수인계자료_20261027', warnings: [`${PV} 실제 원본을 읽거나 분류하지 않았습니다.`], entries: detail.documents.map(document => ({ documentId: document.id, folder: document.status === 'ready' && !document.secretReviewRequired ? /\.(?:xls|xlsx)$/i.test(document.name) ? '03_서식' : '02_처리절차' : '99_분류확인필요', fileName: document.name, included: document.status === 'ready' && !document.secretReviewRequired, reason: document.status === 'ready' && !document.secretReviewRequired ? '검토된 예시 자료 · 수동 분류 가능' : '검토·처리 필요 · 기본 제외' })) };
+      folderPlans.set(id, clone(plan)); return clone(plan);
+    },
+    async saveFolderPlan(id, plan) { await wait(); await assertExportFresh(id, plan.snapshot); const next = { ...clone(plan), updatedAt: nowIso() }; folderPlans.set(id, next); return clone(next); },
+    async exportFolderPlan(id, options) { if (!options.acknowledgeOriginals) throw new Error('선택한 원본 검토에 동의하세요.'); const plan = folderPlans.get(id); if (!plan || !plan.entries.some(entry => entry.included)) throw new Error('포함할 문서를 선택하세요.'); await assertExportFresh(id, plan.snapshot); await operation(id, 'export'); return { path: '(미리보기: 실제 ZIP을 저장하지 않았습니다)', warnings: [`${PV} 원본 파일을 내보내지 않았습니다.`] }; },
     async exportWork() { await operation('transfer', 'export'); return { path: '(미리보기: 실제 파일을 만들지 않았습니다)', warnings: ['디자인 미리보기에서는 암호화 파일을 만들지 않습니다.'] }; },
     async importWork() {
       await operation('transfer', 'import');

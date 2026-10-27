@@ -75,7 +75,7 @@ const warningMessages:Record<string,string>={SKIPPED_IMAGE:'일부 이미지를 
 
 let ocrReady=false;
 async function run() {
-  if (workerData.task === 'generate') return new Uint8Array(await markdownToHwpx(workerData.markdown));
+  if (workerData.task === 'generate') return new Uint8Array(await markdownToHwpx(workerData.markdown,workerData.options));
   const bytes = Buffer.from(workerData.bytes as Uint8Array);
   const extension = extname(workerData.name as string).toLowerCase();
   const sourceSha256=createHash('sha256').update(bytes).digest('hex'),parsedAt=new Date().toISOString();

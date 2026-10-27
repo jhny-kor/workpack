@@ -1,6 +1,7 @@
 import type {HandoverChecklist,HandoverItemInput} from './handover';
 import type {FolderMonitor} from './folder-monitor';
 import type {PackageComparisonPreview} from './package-comparison';
+import type {ExportWorkspace,ExportGenerationOptions,HandoverDraft,FolderPlan,ExportedFile} from './export-documents';
 export type ConfirmationStatus = 'pending' | 'answered' | 'reviewed';
 export type ScenarioStatus = 'draft' | 'approved' | 'needs-review';
 export type ApiProvider = 'openai'|'anthropic'|'google'|'local';
@@ -88,9 +89,16 @@ export interface WorkPackApi {
   removeCredentialFile(id:string,credentialId:string,attachmentId:string):Promise<WorkDetail>;
   revealCredential(id:string,credentialId:string):Promise<string>;
   exportWork(id:string,password:string):Promise<{path:string;warnings:string[]}|null>;
+  getExportWorkspace(id:string):Promise<ExportWorkspace>;
+  generateHandoverDraft(id:string,options:ExportGenerationOptions):Promise<HandoverDraft>;
+  saveHandoverDraft(id:string,draft:HandoverDraft):Promise<HandoverDraft>;
+  exportHandoverDocument(id:string):Promise<ExportedFile|null>;
+  generateFolderPlan(id:string,options:ExportGenerationOptions):Promise<FolderPlan>;
+  saveFolderPlan(id:string,plan:FolderPlan):Promise<FolderPlan>;
+  exportFolderPlan(id:string,options:{acknowledgeOriginals:boolean}):Promise<ExportedFile|null>;
   importWork(password:string,requestId?:string):Promise<WorkDetail|null>;
   dismissPackage(requestId:string):Promise<void>;
   rebuildIndex(id:string):Promise<WorkDetail>;
 }
-export const WORKPACK_METHODS = ['bootstrap','subscriptionStatus','subscriptionModels','loginSubscription','getModels','saveSettings','testConnection','testEmbedding','createWork','deleteWork','duplicateWork','updateWork','generateMissingQuestions','getWork','loadSampleWork','addDocuments','addDocumentFolder','deleteDocument','replaceDocument','retryDocument','getOperation','cancelOperation','reviewDocument','openDocument','getDocumentStructure','getDocumentImage','search','ask','listQuestions','saveHandoverItem','deleteHandoverItem','listFolderMonitors','addFolderMonitor','scanFolderMonitors','removeFolderMonitor','applyFolderChange','previewPackageComparison','applyPackageComparison','dismissPackageComparison','saveConfirmation','saveScenario','generateScenario','previewScenario','exportScenario','saveCredential','attachCredentialFiles','exportCredentialFile','removeCredentialFile','revealCredential','exportWork','importWork','dismissPackage','rebuildIndex'] as const satisfies readonly (keyof WorkPackApi)[];
+export const WORKPACK_METHODS = ['bootstrap','subscriptionStatus','subscriptionModels','loginSubscription','getModels','saveSettings','testConnection','testEmbedding','createWork','deleteWork','duplicateWork','updateWork','generateMissingQuestions','getWork','loadSampleWork','addDocuments','addDocumentFolder','deleteDocument','replaceDocument','retryDocument','getOperation','cancelOperation','reviewDocument','openDocument','getDocumentStructure','getDocumentImage','search','ask','listQuestions','saveHandoverItem','deleteHandoverItem','listFolderMonitors','addFolderMonitor','scanFolderMonitors','removeFolderMonitor','applyFolderChange','previewPackageComparison','applyPackageComparison','dismissPackageComparison','saveConfirmation','saveScenario','generateScenario','previewScenario','exportScenario','saveCredential','attachCredentialFiles','exportCredentialFile','removeCredentialFile','revealCredential','exportWork','getExportWorkspace','generateHandoverDraft','saveHandoverDraft','exportHandoverDocument','generateFolderPlan','saveFolderPlan','exportFolderPlan','importWork','dismissPackage','rebuildIndex'] as const satisfies readonly (keyof WorkPackApi)[];
 declare global {interface Window {workpack?:WorkPackApi;workpackFiles?:{paths(files:File[]):string[]};workpackEvents?:{onPackageOpen(callback:(request:PackageOpenRequest)=>void):()=>void};}}

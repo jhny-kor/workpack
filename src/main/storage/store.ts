@@ -35,6 +35,7 @@ export class Store {
       this.db.prepare('DELETE FROM secrets WHERE work_id=?').run(id);
       this.db.prepare('DELETE FROM question_history WHERE work_id=?').run(id);
       this.db.prepare('DELETE FROM folder_monitors WHERE work_id=?').run(id);
+      this.db.prepare('DELETE FROM export_drafts WHERE work_id=?').run(id);
       this.db.prepare('DELETE FROM works WHERE id=?').run(id);
       this.db.exec('COMMIT');
     }catch(error){this.db.exec('ROLLBACK');throw error;}
@@ -81,6 +82,10 @@ export class Store {
   putSecret(workId:string,id:string,secret:string){this.db.prepare('INSERT INTO secrets VALUES(?,?,?) ON CONFLICT(work_id,id) DO UPDATE SET cipher=excluded.cipher').run(id,workId,seal(Buffer.from(secret),this.key));}
   reveal(workId:string,id:string):string{const r=this.db.prepare('SELECT cipher FROM secrets WHERE work_id=? AND id=?').get(workId,id) as {cipher:Uint8Array}|undefined;if(!r)throw new Error('인증정보를 찾을 수 없습니다.');return unseal(r.cipher,this.key).toString();}
   secrets(workId:string):string[]{return (this.db.prepare('SELECT cipher FROM secrets WHERE work_id=?').all(workId) as {cipher:Uint8Array}[]).map(r=>unseal(r.cipher,this.key).toString());}
+  assertNoPersonalKey(bytes:Uint8Array){
+    const data=Buffer.from(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+    if(Object.values(this.apiKeys()).some(key=>key&&data.includes(Buffer.from(key))))throw new Error('자료에 개인 API 키가 포함되어 내보내기를 중단했습니다. 원본을 수정하세요.');
+  }
   sanitize(workId:string,text:string){return redact(text,[...Object.values(this.apiKeys()),...this.secrets(workId)]);}
   sanitizeQuestion(workId:string,record:QuestionRecord):QuestionRecord {
     const secrets=[...Object.values(this.apiKeys()),...this.secrets(workId)],clean=(value:string)=>redact(value,secrets);
