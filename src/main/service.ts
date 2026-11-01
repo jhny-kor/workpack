@@ -24,6 +24,11 @@ import {FolderMonitorStore} from './documents/folder-monitor';
 import type {FolderMonitor} from '../shared/folder-monitor';
 import {PackageComparisons} from './workpack/comparison';
 import {ExportDocuments,type ExportHooks} from './exports/workspace';
+import {ContinuityManager} from './continuity';
+import {saveOfficeHandover as saveOfficeForm} from './office-handover';
+import type {OfficeInput} from '../shared/office-handover';
+import type {ItemInput,ScheduleInput,MilestoneInput,ReceiptInput} from '../shared/continuity';
+import {makeContinuitySample} from '../shared/continuity-sample';
 import type {ExportGenerationOptions,HandoverDraft,FolderPlan} from '../shared/export-documents';
 export interface Host {chooseDocuments():Promise<string[]>;chooseFolder?():Promise<string|null>;chooseCredentialFiles?():Promise<string[]>;saveFile(name:string,extension:string):Promise<string|null>;choosePackage(requestId?:string):Promise<string|null>;pendingPackages?():PackageOpenRequest[];consumePackage?(requestId?:string):void;dismissPackage?(requestId:string):void;runtimeChecks?():Promise<RuntimeCheck[]>;openPlaintext(name:string,bytes:Uint8Array):Promise<void>;platform:string;demoMode?:boolean;}
 const json=(value:unknown)=>Buffer.from(JSON.stringify(value));
@@ -43,12 +48,13 @@ export class Service implements WorkPackApi {
   private folderMonitors:FolderMonitorStore;
   private packageComparisons:PackageComparisons;
   private exportDocuments:ExportDocuments;
+  private continuity:ContinuityManager;
   private comparisonRequests=new Map<string,string>();
   private folderScans=new Map<string,{controller:AbortController;promise:Promise<FolderMonitor[]>}>();
   private chatSignature(settings:AppSettings,key:string){return createHash('sha256').update(JSON.stringify([subscriptionMode(settings)?'subscription':'api',subscriptionMode(settings)?settings.subscriptionProvider:apiProvider(settings),subscriptionMode(settings)?'':apiBaseUrl(settings),settings.model,settings.caPath??'',settings.allowExternalAi??false,subscriptionMode(settings)?'':key,settings.openaiOrganizationId??'',settings.openaiProjectId??'',settings.anthropicWorkspaceId??'',settings.reasoningEffort??''])).digest('hex');}
   private publicSettings(){const settings=this.store.getSettings();return {...settings,connectionCheck:this.connectionChecks.get(this.chatSignature(settings,this.store.apiKey()))??{state:'unverified' as const}};}
-  constructor(readonly store:Store,private host:Host){this.folderMonitors=new FolderMonitorStore(store);this.packageComparisons=new PackageComparisons(store);this.exportDocuments=new ExportDocuments(store,host);}
-  dispose(){for(const op of this.operations.values())op.controller.abort();for(const scan of this.folderScans.values())scan.controller.abort();this.packageComparisons.dispose();this.comparisonRequests.clear();}
+  constructor(readonly store:Store,private host:Host){this.folderMonitors=new FolderMonitorStore(store);this.packageComparisons=new PackageComparisons(store);this.exportDocuments=new ExportDocuments(store,host);this.continuity=new ContinuityManager(store);}
+  dispose(){for(const op of this.operations.values())op.controller.abort();for(const scan of this.folderScans.values())scan.controller.abort();this.packageComparisons.dispose();this.continuity.dispose();this.comparisonRequests.clear();}
   private ensureIdle(id:string){if(this.operations.get(id)?.state.status==='running'||this.operations.get('')?.state.status==='running'||this.importIndexId===id)throw new Error('처리 중인 작업을 완료하거나 취소한 뒤 다시 시도하세요.');}
   private begin(kind:Operation['kind'],id='',total?:number){if(this.operations.get(id)?.state.status==='running')throw new Error('이미 처리 중인 작업이 있습니다. 완료하거나 취소한 뒤 다시 시도하세요.');const operation={state:{kind,status:'running',completed:0,...(total!==undefined?{total}:{})} as Operation,controller:new AbortController()};this.operations.set(id,operation);return operation;}
   private cancelled(signal:AbortSignal){if(signal.aborted)throw new Error('작업을 취소했습니다.');}
@@ -151,6 +157,22 @@ export class Service implements WorkPackApi {
   async applyPackageComparison(id:string,token:string,selectedKeys:string[]){
     this.ensureIdle(id);text(token);if(!Array.isArray(selectedKeys)||selectedKeys.some(key=>typeof key!=='string'))throw new Error('반영할 변경 항목을 선택하세요.');const op=this.begin('import');
     try{this.packageComparisons.apply(text(id),token,selectedKeys);const requestId=this.comparisonRequests.get(token);this.comparisonRequests.delete(token);this.finish(op);if(requestId)try{this.host.consumePackage?.(requestId);}catch{op.state.message='선택한 변경은 저장되었습니다. 파일 열기 요청 정리는 다시 확인하세요.';}return this.autoIndex(id);}catch(error){this.finish(op,error);throw error;}
+  }
+  async saveOfficeHandover(id:string,input:OfficeInput){this.ensureIdle(id);return saveOfficeForm(this.store,text(id),input,this.exportDocuments.get(id));}
+  async saveContinuityItem(id:string,input:ItemInput){this.ensureIdle(id);return this.continuity.saveItem(text(id),input);}
+  async saveSchedule(id:string,input:ScheduleInput){this.ensureIdle(id);return this.continuity.saveSchedule(text(id),input);}
+  async saveMilestone(id:string,input:MilestoneInput){this.ensureIdle(id);return this.continuity.saveMilestone(text(id),input);}
+  async saveReceipt(id:string,input:ReceiptInput){this.ensureIdle(id);return this.continuity.saveReceipt(text(id),input);}
+  async deleteContinuityEntry(id:string,target:'item'|'schedule'|'milestone',entryId:string,actor:string,reason:string){this.ensureIdle(id);return this.continuity.deleteEntry(text(id),target,text(entryId),text(actor),text(reason));}
+  async previewContinuity(id:string,sourceIds:string[]){return this.outputOperation(id,hooks=>this.continuity.preview(id,sourceIds,{...hooks,respond:hooks.respond!}));}
+  async applyContinuity(id:string,token:string,selectedKeys:string[]){this.ensureIdle(id);return this.continuity.apply(text(id),text(token),selectedKeys);}
+  async dismissContinuity(token:string){this.continuity.dismiss(text(token));}
+  async saveDocumentClassification(id:string,documentId:string,category:NonNullable<Document['category']>,versionLabel:string,metadata?:{applicableYear:string;editionStatus:'unknown'|'draft'|'final'}){this.ensureIdle(id);if(!['official','procedure','record','memo','other'].includes(category))throw new Error('자료의 성격을 선택하세요.');text(versionLabel);const detail=this.store.getWork(text(id)),doc=detail.documents.find(doc=>doc.id===documentId);if(!doc)throw new Error('문서를 찾을 수 없습니다.');doc.category=category;doc.versionLabel=this.store.sanitize(id,versionLabel);if(metadata){if(metadata.applicableYear!==''&&!/^(?:19|20|21)\d{2}$/u.test(text(metadata.applicableYear))||!['unknown','draft','final'].includes(metadata.editionStatus))throw new Error('적용 연도와 확정본 여부를 확인하세요.');doc.applicableYear=metadata.applicableYear;doc.editionStatus=metadata.editionStatus;}this.store.saveWork(detail,false);return this.store.getWork(id);}
+  async loadContinuitySample(){
+    const created=this.store.createWork({title:'원격협진 지원사업 · 합성 예시',purpose:'비민감 합성 자료로 인수인계를 연습합니다.',owner:'합성 인계자',cycle:'매월'}),detail=makeContinuitySample(created.work,randomUUID);
+    for(const doc of detail.documents){this.store.putAsset(detail.work.id,doc.id,doc.name,Buffer.from(doc.markdown));this.store.putAsset(detail.work.id,'markdown-'+doc.id,'document.md',Buffer.from(doc.markdown));this.store.replaceChunks(detail.work.id,doc.id,[{id:randomUUID(),documentId:doc.id,text:doc.markdown,location:'합성 원문 · 본문'}]);}
+    for(const entry of [...detail.continuity!.items,...detail.continuity!.schedules])for(const source of entry.evidence)source.sourceFingerprint=sourceFingerprint(detail,source.documentId);
+    this.store.saveWork(detail,false);return this.store.getWork(detail.work.id);
   }
   async getExportWorkspace(id:string){return this.exportDocuments.get(text(id));}
   private async outputOperation<T>(id:string,task:(hooks:ExportHooks)=>Promise<T>):Promise<T>{
@@ -331,6 +353,16 @@ export class Service implements WorkPackApi {
         detail.indexStatus={state:'ready',message:chunks.length?(fallback?'사내 임베딩 미지원으로 동봉 로컬 모델 색인을 준비했습니다.':'검토 완료된 모든 자료의 의미검색이 준비되었습니다.'):'검토된 자료가 없습니다. 문서나 담당자 답변을 검토하면 자동으로 색인합니다.'};this.store.saveWork(detail,false);this.store.db.exec('COMMIT');
       }catch(error){this.store.db.exec('ROLLBACK');throw error;}this.finish(op);return detail;
     }catch(error){this.finish(op,error);if(this.queuedIndexes.has(id)&&!op.controller.signal.aborted)return this.autoIndex(id);throw error;}
+  }
+  async exportHandoverPackage(id:string,password:string){
+    text(password);return this.outputOperation(id,async hooks=>{
+      const before=this.store.getWork(id),snapshot=createHash('sha256').update(JSON.stringify(before)).digest('hex');
+      const built=await this.exportDocuments.packageReport(id,hooks);hooks.guard?.();if(built.workspace.snapshot!==this.exportDocuments.snapshot(id))throw new Error('인계 묶음 작성 중 업무가 변경되었습니다. 최신 문서를 다시 확인하세요.');
+      const receipt={id:randomUUID(),kind:'exported' as const,actor:this.store.sanitize(id,before.work.owner||'현재 PC 사용자'),at:new Date().toISOString(),snapshot,notes:'계정 비밀값을 제외한 인계 묶음 내보냄',readDocuments:false,accessStatus:'pending' as const,acknowledgedIssueIds:[]};
+      const result=await exportPackage(this.store,this.host,id,password,{signal:hooks.signal,onProgress:progress=>hooks.onProgress?.(progress.message??'인계 묶음 저장 중',progress.completed??0,progress.total??0)},{...built,receipt});
+      if(result){hooks.onCommitted?.();const latest=this.store.getWork(id);latest.continuity??={items:[],schedules:[],milestones:[],reviews:[],receipts:[]};latest.continuity.receipts.push(receipt);this.store.saveWork(latest,false);result.warnings.push(...built.warnings);}
+      return result;
+    });
   }
   async exportWork(id:string,password:string){text(password);const op=this.begin("export");try{const result=await exportPackage(this.store,this.host,id,password,{signal:op.controller.signal,onProgress:progress=>Object.assign(op.state,progress)});this.finish(op);return result;}catch(error){this.finish(op,error);throw error;}}
   async importWork(password:string,requestId?:string){

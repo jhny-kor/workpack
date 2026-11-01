@@ -98,7 +98,7 @@ test('저장한 근거 문서를 삭제해도 남은 자료로 초안을 다시 
   await page.getByRole('button', { name: '인수인계서 다운로드', exact: true }).click();
   await page.getByRole('button', { name: '인수인계서 초안 만들기', exact: true }).click();
   await expect(page.getByLabel('인수인계서 본문 (Markdown)', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '문서함', exact: true }).click();
+  await page.getByRole('button', { name: '업무 자료', exact: true }).click();
   await page.getByRole('button', { name: /월말정산_절차.hwpx/ }).first().click();
   await page.getByRole('button', { name: '문서 삭제', exact: true }).click();
   await page.getByRole('dialog', { name: '문서 삭제 확인', exact: true }).getByRole('button', { name: '삭제 확인', exact: true }).click();
@@ -107,7 +107,8 @@ test('저장한 근거 문서를 삭제해도 남은 자료로 초안을 다시 
   await page.getByRole('button', { name: '인수인계서 다운로드', exact: true }).click();
   await page.getByRole('button', { name: '인수인계서 초안 다시 작성', exact: true }).click();
   await expect(page.getByRole('button', { name: 'HWPX 저장', exact: true })).toBeEnabled();
-  await expect(page.getByLabel('인수인계서 본문 (Markdown)', { exact: true })).not.toHaveValue(/월말정산_절차.hwpx/);
+  await expect(page.getByRole('group',{name:'검토 자료 선택',exact:true}).getByRole('checkbox',{name:/월말정산_절차.hwpx/})).toHaveCount(0);
+  await expect(page.getByLabel('인수인계서 본문 (Markdown)', { exact: true })).toHaveValue(/과거|재검토|변경|삭제/);
 });
 
 test('작성 취소 후 완료 메시지를 표시하지 않고 다시 작성할 수 있다', async ({ page }) => {

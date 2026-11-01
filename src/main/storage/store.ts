@@ -8,6 +8,10 @@ import { migrateDatabase } from './migrations';
 import { decodeVector, encodeVector, type StoredVector } from './vectors';
 import {apiProvider,apiBaseUrl,subscriptionMode} from '../../shared/ai-providers';
 import {redactHandover} from '../../shared/handover';
+import {invalidateContinuity} from '../continuity';
+import {invalidateOfficeReview} from '../office-handover';
+import {validateOfficeHandover} from '../../shared/office-validation';
+import {validateContinuity} from '../../shared/continuity-validation';
 export interface KeyProtection {encrypt(text:string):Uint8Array;decrypt(bytes:Uint8Array):string;}
 export const DEFAULT_SETTINGS:AppSettings={baseUrl:'',model:'',embeddingProvider:'local',embeddingModel:'Xenova/multilingual-e5-small',setupComplete:false};
 export class Store {
@@ -49,6 +53,8 @@ export class Store {
   saveWork(detail:WorkDetail,invalidate=true){
     detail.work.revision++;detail.work.updatedAt=new Date().toISOString();
     if(invalidate)for(const s of detail.scenarios)if(s.status==='approved'&&s.sourceRevision<detail.work.revision){s.status='needs-review';delete s.outputCheck;}
+    if(detail.continuity){invalidateContinuity(detail);detail.continuity=validateContinuity(detail.continuity,undefined,value=>this.sanitize(detail.work.id,value));}
+    if(detail.officeHandover){invalidateOfficeReview(detail);detail.officeHandover=validateOfficeHandover(detail.officeHandover,undefined,value=>this.sanitize(detail.work.id,value));}
     this.db.prepare('INSERT INTO works VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload').run(detail.work.id,JSON.stringify(detail));
   }
   private keyScope(settings:AppSettings){let address=apiBaseUrl(settings).replace(/\/+$/u,'');try{address=new URL(address).href.replace(/\/+$/u,'');}catch{/* 설정 중 빈 주소도 저장할 수 있습니다. */}return JSON.stringify([apiProvider(settings),address]);}

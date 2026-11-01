@@ -3,11 +3,12 @@ import { Download, FileText, FolderTree } from 'lucide-react';
 import type { ExportWorkspace, FolderPlan, FolderPlanEntry, HandoverDraft } from '../shared/export-documents';
 import { useCtx } from './ctx';
 import { OperationStatus } from './features';
-import { Busy, Field, MdText, Note, useRun } from './ui';
+import { Busy, Field, Note, useRun } from './ui';
+import { DocumentPreview } from './document-preview';
 
 /** Both downloads share a work snapshot, but neither depends on the other. */
-export function ExportDocuments({ disabled = false, onBusyChange }: { disabled?: boolean; onBusyChange?: (busy: boolean) => void }) {
-  const { api, detail, preview } = useCtx();
+export function ExportDocuments({ disabled = false, onBusyChange, reportOnly = false }: { disabled?: boolean; onBusyChange?: (busy: boolean) => void; reportOnly?: boolean }) {
+  const c = useCtx(), { api, detail, preview } = c;
   const id = detail!.work.id;
   const alive = useRef(true);
   const initialized = useRef(false);
@@ -16,14 +17,14 @@ export function ExportDocuments({ disabled = false, onBusyChange }: { disabled?:
   const [workspace, setWorkspace] = useState<ExportWorkspace | null>(null);
   const [report, setReport] = useState<HandoverDraft | null>(null);
   const [folders, setFolders] = useState<FolderPlan | null>(null);
-  const [tab, setTab] = useState<'report' | 'folders' | null>(null);
+  const [tab, setTab] = useState<'report' | 'folders' | null>(reportOnly ? 'report' : null);
   const [useAi, setUseAi] = useState(false);
   const [sourceIds, setSourceIds] = useState<string[]>([]);
   const [acknowledged, setAcknowledged] = useState(false);
   const [message, setMessage] = useState('');
   const [loadError, setLoadError] = useState('');
   const locked = busy !== null || disabled;
-  const reportStale = !!report && (workspaceRevision !== detail!.work.revision || workspace?.reportStale || report.snapshot !== workspace?.snapshot);
+  const reportStale = !!report && (workspace?.reportStale || report.snapshot !== workspace?.snapshot);
   const foldersStale = !!folders && (workspaceRevision !== detail!.work.revision || workspace?.foldersStale || folders.snapshot !== workspace?.snapshot);
 
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
@@ -42,6 +43,13 @@ export function ExportDocuments({ disabled = false, onBusyChange }: { disabled?:
         // Preserve unsaved text/paths while removing deleted or no-longer-reviewed sources.
         setSourceIds(prior => eligible(prior));
         if (!result.aiReady) setUseAi(false);
+        // The review line is controlled by the saved whole-document review. Do
+        // not replace independently edited text when a review record changes.
+        setReport(prior => {
+          if (!prior || !result.report || prior.snapshot !== result.report.snapshot) return prior;
+          const body = (text: string) => text.replace(/^문서 검토 상태:.*$/gmu, '');
+          return body(prior.markdown) === body(result.report.markdown) ? result.report : prior;
+        });
       }
     }).catch(reason => { if (current) setLoadError(reason instanceof Error ? reason.message : '다운로드 자료를 불러오지 못했습니다.'); });
     return () => { current = false; };
@@ -57,14 +65,14 @@ export function ExportDocuments({ disabled = false, onBusyChange }: { disabled?:
   async function recoverPartial() {
     try {
       const result = await api.getExportWorkspace(id);
-      if (alive.current) { setWorkspace(result); setSourceIds(prior => prior.filter(id => result.sources.some(source => source.id === id && source.ready))); if (result.report) setReport(result.report); }
+      if (alive.current) { setWorkspace(result); setSourceIds(prior => prior.filter(id => result.sources.some(source => source.id === id && source.ready))); if (result.report) setReport(prior => prior ?? result.report); }
     } catch { /* The primary operation error remains visible. */ }
   }
   async function createReport() {
     setMessage('');
     const result = await run('report-create', () => api.generateHandoverDraft(id, { sourceIds: sourceIds.filter(id => workspace?.sources.some(source => source.id === id && source.ready)), useAi: useAi && !!workspace?.aiReady }));
     if (!alive.current) return;
-    if (result) { setReport(result); setWorkspace(prior => prior ? { ...prior, report: result, snapshot: result.snapshot, reportStale: false } : prior); setMessage('인수인계서 초안을 저장했습니다. 본문과 출처를 확인한 뒤 HWPX로 저장하세요.'); }
+    if (result) { setReport(result); setWorkspaceRevision(detail!.work.revision); setWorkspace(prior => prior ? { ...prior, report: result, snapshot: result.snapshot, reportStale: false } : prior); setMessage('인수인계서 초안을 저장했습니다. 본문과 출처를 확인한 뒤 HWPX로 저장하세요.'); const latest = await api.getWork(id).catch(() => null); if (latest && alive.current) c.setDetail(latest); }
     else await recoverPartial();
   }
   async function saveReport(download: boolean) {
@@ -77,6 +85,7 @@ export function ExportDocuments({ disabled = false, onBusyChange }: { disabled?:
     });
     if (!result) { await recoverPartial(); return; }
     setReport(result.saved);
+    const latest = await api.getWork(id).catch(() => null); if (latest && alive.current) c.setDetail(latest);
     setMessage(!download ? '인수인계서 편집 내용을 저장했습니다.' : result.file ? `저장 위치: ${result.file.path}${result.file.warnings.length ? '\n' + result.file.warnings.join('\n') : ''}` : '저장을 취소했습니다. 편집 내용은 보관했습니다.');
   }
   async function createFolders() {
@@ -102,11 +111,11 @@ export function ExportDocuments({ disabled = false, onBusyChange }: { disabled?:
     setFolders(prior => prior ? { ...prior, entries: prior.entries.map(entry => entry.documentId === documentId ? { ...entry, ...patch } : entry) } : prior);
   }
 
-  return <section className="stack" aria-label="인수인계 문서·자료 다운로드">
-    <div className="grid2">
+  return <section className="stack" aria-label={reportOnly ? '사무인수인계서 문서 작업공간' : '인수인계 문서·자료 다운로드'}>
+    {!reportOnly && <div className="grid2">
       <section className="card form"><h2><FileText size={17} aria-hidden="true" /> 인수인계서</h2><p>검토된 자료로 목적·절차·예외·점검표·출처를 담은 HWPX 한 파일을 만듭니다.</p><div><button className="btn pri" disabled={locked} aria-expanded={tab === 'report'} onClick={() => { setTab('report'); setMessage(''); }}><Download size={16} aria-hidden="true" />인수인계서 다운로드</button></div></section>
       <section className="card form"><h2><FolderTree size={17} aria-hidden="true" /> 업무 자료 정리</h2><p>폴더와 파일명을 확인·수정하고 선택한 원본을 최상위 폴더 하나의 ZIP으로 저장합니다.</p><div><button className="btn" disabled={locked} aria-expanded={tab === 'folders'} onClick={() => { setTab('folders'); setMessage(''); }}><Download size={16} aria-hidden="true" />폴더정리 다운로드</button></div></section>
-    </div>
+    </div>}
     {loadError && <Note tone="fail">{loadError}<button className="btn sm" disabled={locked} onClick={() => void reload()}>자료 다시 불러오기</button></Note>}
     {tab && <section className="card form" aria-label={tab === 'report' ? '인수인계서 작성' : '폴더 정리안 편집'}>
       <h2>{tab === 'report' ? '인수인계서 작성' : '폴더 정리안 편집'}</h2>
@@ -125,13 +134,14 @@ export function ExportDocuments({ disabled = false, onBusyChange }: { disabled?:
         {error && <Note tone="fail">{error}</Note>}
         <OperationStatus workId={id} onCancel={invalidate} active={busy?.endsWith('create') === true || busy?.endsWith('download') === true} />
         {tab === 'report' ? <>
-          {reportStale && <Note tone="warn">초안 작성 후 업무 자료가 변경되었습니다. 최신 자료로 초안을 다시 작성해야 다운로드할 수 있습니다.</Note>}
+          {reportStale && <Note tone="warn">초안 작성 후 업무 자료가 변경되었습니다. 현황·검토 상태 변경도 확인해야 합니다. 편집한 기존 본문을 보존했습니다. 최신 자료로 초안을 다시 작성한 뒤 비교·검토해야 HWPX로 저장할 수 있습니다. 저장 버튼에서 내용을 자동 재생성하지 않습니다.</Note>}
           <div><button className="btn" disabled={locked} onClick={() => void createReport()}><Busy on={busy === 'report-create'}>{report ? '인수인계서 초안 다시 작성' : '인수인계서 초안 만들기'}</Busy></button></div>
           {report && <>
+            <div className="office-document-dates"><span>문서 작성일 · {new Date(report.createdAt).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}</span><span>실제 인계 기준일 · {detail!.officeHandover?.handoverDate || '확인 필요'}</span><span>양식 · {report.templateId === 'office-v1' ? '범용 사무인수인계서 · 8개 장' : '기존 자유 편집 초안'}</span></div>
             <Note tone="warn">{report.mode === 'ai' ? 'AI가 작성한 초안입니다.' : '등록 내용을 취합한 초안입니다.'} 담당자가 본문·출처·확인 필요 사항을 검토하세요. HWPX 쪽 배치는 한글에서 별도로 확인해야 합니다.</Note>
             {report.warnings.length > 0 && <Note tone="warn">{report.warnings.map((warning, index) => <div key={index}>{warning}</div>)}</Note>}
             <Field id="handover-report-body" label="인수인계서 본문 (Markdown)"><textarea id="handover-report-body" rows={18} value={report.markdown} disabled={locked} onChange={event => setReport(prior => prior ? { ...prior, markdown: event.target.value } : prior)} /></Field>
-            <details><summary>인수인계서 내용 미리보기</summary><MdText text={report.markdown} aria-label="인수인계서 내용 미리보기" /></details>
+            <details open={reportOnly || undefined}><summary>인수인계서 내용 미리보기</summary><p className="sub office-preview-warning">저장할 본문 내용을 확인하는 화면입니다. 한글의 실제 쪽 배치·표 나눔을 재현하는 미리보기는 아닙니다.</p><DocumentPreview text={report.markdown} /></details>
             <div className="row"><button className="btn" disabled={locked || reportStale} onClick={() => void saveReport(false)}><Busy on={busy === 'report-save'}>인수인계서 초안 저장</Busy></button><button className="btn pri" disabled={locked || reportStale || !report.markdown.trim()} onClick={() => void saveReport(true)}><Busy on={busy === 'report-download'}>HWPX 저장</Busy></button></div>
           </>}
         </> : <>

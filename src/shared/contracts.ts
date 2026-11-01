@@ -1,3 +1,5 @@
+import type {OfficeHandover,OfficeInput} from './office-handover';
+import type {Continuity,ContinuityProposal,ItemInput,ScheduleInput,MilestoneInput,ReceiptInput} from './continuity';
 import type {HandoverChecklist,HandoverItemInput} from './handover';
 import type {FolderMonitor} from './folder-monitor';
 import type {PackageComparisonPreview} from './package-comparison';
@@ -18,7 +20,7 @@ export interface WorkStep {title:string;description:string;inputs?:string;output
 export type DocumentErrorCode = 'password-required'|'drm'|'unsupported'|'corrupt'|'ocr-unavailable'|'ocr-failed'|'empty'|'cancelled'|'unknown';
 export interface DocumentParseInfo {parser:'kordoc'|'workpack-text'|'workpack-html';version:string;format:string;sourceSha256:string;parsedAt:string;blockCount:number;pageMode?:'layout'|'section';options:Record<string,string|number|boolean>;warnings:{code:string;message:string;page?:number}[];}
 export interface DocumentImage {id:string;name:string;mimeType:string;bytes:number;sha256:string;sourceName?:string;}
-export interface Document {id:string;originId?:string;name:string;status:'pending'|'processing'|'ready'|'review-needed'|'failed';error?:string;errorCode?:DocumentErrorCode;markdown:string;pages?:number;createdAt:string;secretReviewRequired:boolean;parseInfo?:DocumentParseInfo;irAssetId?:string;images?:DocumentImage[];}
+export interface Document {category?:'official'|'procedure'|'record'|'memo'|'other';versionLabel?:string;applicableYear?:string;editionStatus?:'unknown'|'draft'|'final';id:string;originId?:string;name:string;status:'pending'|'processing'|'ready'|'review-needed'|'failed';error?:string;errorCode?:DocumentErrorCode;markdown:string;pages?:number;createdAt:string;secretReviewRequired:boolean;parseInfo?:DocumentParseInfo;irAssetId?:string;images?:DocumentImage[];}
 export interface DocumentStructure {documentId:string;parseInfo?:DocumentParseInfo;blocks:unknown[];metadata:Record<string,unknown>;images:DocumentImage[];legacy:boolean;}
 export interface Citation {id:string;documentId:string;name:string;location:string;text:string;score?:number;sourceType?:'document'|'confirmation'|'scenario';sourceId?:string;sourceFingerprint?:string;}
 export interface Chunk {id:string;documentId:string;text:string;location:string;vector?:number[];provenance?:{blockRange:[number,number];breadcrumb:string[];page?:number;pageMode?:'layout'|'section';charRange:[number,number]};}
@@ -26,7 +28,7 @@ export interface Confirmation {id:string;originId?:string;question:string;assign
 export interface Scenario {id:string;originId?:string;title:string;condition:string;content:string;status:ScenarioStatus;approvedBy?:string;approvedAt?:string;sourceRevision:number;sources?:Citation[];templateId?:string;outputCheck?:{validated:boolean;previewed:boolean;checkedAt:string};}
 export interface CredentialAttachment {id:string;name:string;bytes:number;sha256:string;}
 export interface Credential {id:string;originId?:string;system:string;username:string;note:string;updatedAt:string;expiresAt?:string;deviceBound?:boolean;attachments?:CredentialAttachment[];}
-export interface WorkDetail {work:Work;steps:WorkStep[];documents:Document[];confirmations:Confirmation[];scenarios:Scenario[];credentials:Credential[];handover?:HandoverChecklist;indexStatus?:{state:'ready'|'pending'|'failed';message:string};embedding?:{fingerprint:string;provider:'local'|'internal';model:string;dimensions:number};}
+export interface WorkDetail {continuity?:Continuity;officeHandover?:OfficeHandover;work:Work;steps:WorkStep[];documents:Document[];confirmations:Confirmation[];scenarios:Scenario[];credentials:Credential[];handover?:HandoverChecklist;indexStatus?:{state:'ready'|'pending'|'failed';message:string};embedding?:{fingerprint:string;provider:'local'|'internal';model:string;dimensions:number};}
 export interface Operation {kind:'documents'|'index'|'export'|'import'|'chat'|'connection';status:'idle'|'running'|'done'|'cancelled'|'failed';completed:number;total?:number;file?:string;message?:string;}
 export interface EmbeddingCheck {ok:boolean;provider:'local'|'internal';model:string;dimensions?:number;fallback:boolean;message:string;}
 export interface WorkInput {title:string;purpose:string;owner:string;cycle:string;inputs?:string;outputs?:string;systems?:string;}
@@ -54,6 +56,7 @@ export interface WorkPackApi {
   generateMissingQuestions(id:string):Promise<WorkDetail>;
   getWork(id:string):Promise<WorkDetail>;
   loadSampleWork():Promise<WorkDetail>;
+  loadContinuitySample():Promise<WorkDetail>;
   addDocuments(id:string,paths?:string[]):Promise<WorkDetail>;
   addDocumentFolder(id:string):Promise<WorkDetail>;
   deleteDocument(id:string,documentId:string):Promise<WorkDetail>;
@@ -89,6 +92,17 @@ export interface WorkPackApi {
   removeCredentialFile(id:string,credentialId:string,attachmentId:string):Promise<WorkDetail>;
   revealCredential(id:string,credentialId:string):Promise<string>;
   exportWork(id:string,password:string):Promise<{path:string;warnings:string[]}|null>;
+  saveOfficeHandover(id:string,input:OfficeInput):Promise<WorkDetail>;
+  saveContinuityItem(id:string,input:ItemInput):Promise<WorkDetail>;
+  saveSchedule(id:string,input:ScheduleInput):Promise<WorkDetail>;
+  saveMilestone(id:string,input:MilestoneInput):Promise<WorkDetail>;
+  saveReceipt(id:string,input:ReceiptInput):Promise<WorkDetail>;
+  deleteContinuityEntry(id:string,target:'item'|'schedule'|'milestone',entryId:string,actor:string,reason:string):Promise<WorkDetail>;
+  previewContinuity(id:string,sourceIds:string[]):Promise<ContinuityProposal>;
+  applyContinuity(id:string,token:string,selectedKeys:string[]):Promise<WorkDetail>;
+  dismissContinuity(token:string):Promise<void>;
+  saveDocumentClassification(id:string,documentId:string,category:NonNullable<Document['category']>,versionLabel:string,metadata?:{applicableYear:string;editionStatus:'unknown'|'draft'|'final'}):Promise<WorkDetail>;
+  exportHandoverPackage(id:string,password:string):Promise<{path:string;warnings:string[]}|null>;
   getExportWorkspace(id:string):Promise<ExportWorkspace>;
   generateHandoverDraft(id:string,options:ExportGenerationOptions):Promise<HandoverDraft>;
   saveHandoverDraft(id:string,draft:HandoverDraft):Promise<HandoverDraft>;
@@ -100,5 +114,5 @@ export interface WorkPackApi {
   dismissPackage(requestId:string):Promise<void>;
   rebuildIndex(id:string):Promise<WorkDetail>;
 }
-export const WORKPACK_METHODS = ['bootstrap','subscriptionStatus','subscriptionModels','loginSubscription','getModels','saveSettings','testConnection','testEmbedding','createWork','deleteWork','duplicateWork','updateWork','generateMissingQuestions','getWork','loadSampleWork','addDocuments','addDocumentFolder','deleteDocument','replaceDocument','retryDocument','getOperation','cancelOperation','reviewDocument','openDocument','getDocumentStructure','getDocumentImage','search','ask','listQuestions','saveHandoverItem','deleteHandoverItem','listFolderMonitors','addFolderMonitor','scanFolderMonitors','removeFolderMonitor','applyFolderChange','previewPackageComparison','applyPackageComparison','dismissPackageComparison','saveConfirmation','saveScenario','generateScenario','previewScenario','exportScenario','saveCredential','attachCredentialFiles','exportCredentialFile','removeCredentialFile','revealCredential','exportWork','getExportWorkspace','generateHandoverDraft','saveHandoverDraft','exportHandoverDocument','generateFolderPlan','saveFolderPlan','exportFolderPlan','importWork','dismissPackage','rebuildIndex'] as const satisfies readonly (keyof WorkPackApi)[];
+export const WORKPACK_METHODS = ['bootstrap','subscriptionStatus','subscriptionModels','loginSubscription','getModels','saveSettings','testConnection','testEmbedding','createWork','deleteWork','duplicateWork','updateWork','generateMissingQuestions','getWork','loadSampleWork','loadContinuitySample','addDocuments','addDocumentFolder','deleteDocument','replaceDocument','retryDocument','getOperation','cancelOperation','reviewDocument','openDocument','getDocumentStructure','getDocumentImage','search','ask','listQuestions','saveHandoverItem','deleteHandoverItem','listFolderMonitors','addFolderMonitor','scanFolderMonitors','removeFolderMonitor','applyFolderChange','previewPackageComparison','applyPackageComparison','dismissPackageComparison','saveConfirmation','saveScenario','generateScenario','previewScenario','exportScenario','saveCredential','attachCredentialFiles','exportCredentialFile','removeCredentialFile','revealCredential','exportWork','saveOfficeHandover','saveContinuityItem','saveSchedule','saveMilestone','saveReceipt','deleteContinuityEntry','previewContinuity','applyContinuity','dismissContinuity','saveDocumentClassification','exportHandoverPackage','getExportWorkspace','generateHandoverDraft','saveHandoverDraft','exportHandoverDocument','generateFolderPlan','saveFolderPlan','exportFolderPlan','importWork','dismissPackage','rebuildIndex'] as const satisfies readonly (keyof WorkPackApi)[];
 declare global {interface Window {workpack?:WorkPackApi;workpackFiles?:{paths(files:File[]):string[]};workpackEvents?:{onPackageOpen(callback:(request:PackageOpenRequest)=>void):()=>void};}}

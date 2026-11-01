@@ -111,6 +111,8 @@ export async function generateLicenseInventory(projectRoot: string, output: stri
     ['node_modules/electron/dist/LICENSES.chromium.html', 'licenses/electron/LICENSES.chromium.html'],
     ['docs/오프라인_사용설명서.md', '오프라인_사용설명서.md'],
     ['docs/구독과API설정.md', '구독과API설정.md'],
+    ['docs/0.6.0-사무인수인계서.md','office-handover-guide.md'],
+    ['docs/images/workpack-office-0.6.png','images/workpack-office-0.6.png'],
   ]) await copy(root, source, destination);
   const inventory: LicenseInventory = { formatVersion: 1, generatedAt: new Date().toISOString(), scope: '현재 플랫폼 npm 설치 트리의 실행 의존성 및 발견된 고지 파일입니다. extraneous 항목은 표시하며, 이 목록은 법적 라이선스 검토나 재배포 허가를 대신하지 않습니다.', packages: packages.sort((a, b) => a.installedPath.localeCompare(b.installedPath)), files: files.sort((a, b) => a.path.localeCompare(b.path)), warnings };
   await writeFile(await safeDestination(output, 'license-inventory.json'), JSON.stringify(inventory, null, 2) + '\n');
@@ -125,7 +127,7 @@ export async function verifyLicenseInventory(root: string): Promise<void> {
     if (paths.has(expected.path)) throw new Error('라이선스 배포 목록 경로가 중복되었습니다.');paths.add(expected.path);
     const actual = await hashFile(root, expected.path);if (actual.bytes !== expected.bytes || actual.sha256 !== expected.sha256) throw new Error(`라이선스·설명서 무결성 오류: ${expected.path}`);
   }
-  for (const mandatory of ['licenses/models/embedding-LICENSE', 'licenses/models/ocr-LICENSE', 'licenses/fonts/LICENSE.txt', 'licenses/electron/LICENSE', 'licenses/electron/LICENSES.chromium.html', '오프라인_사용설명서.md']) if (!paths.has(mandatory)) throw new Error(`필수 고지·설명서 누락: ${mandatory}`);
+  for (const mandatory of ['licenses/models/embedding-LICENSE', 'licenses/models/ocr-LICENSE', 'licenses/fonts/LICENSE.txt', 'licenses/electron/LICENSE', 'licenses/electron/LICENSES.chromium.html', '오프라인_사용설명서.md','office-handover-guide.md','images/workpack-office-0.6.png']) if (!paths.has(mandatory)) throw new Error(`필수 고지·설명서 누락: ${mandatory}`);
   for (const item of inventory.packages) if (!Array.isArray(item.notices) || item.notices.some(notice => !paths.has(notice))) throw new Error('패키지 라이선스 고지 참조가 올바르지 않습니다.');
 }
 

@@ -11,6 +11,7 @@ import { DocumentDetails, DocumentFailure } from './document-details';
 import {ConversationTrail,QuestionFreshnessNote} from './question-freshness';
 import {HandoverChecklistPanel} from './handover-checklist';
 import {FolderMonitorPanel} from './folder-monitor';
+import {ContinuityHome} from './continuity-home';
 
 function NoWork() {
   return <div className="empty">선택된 업무가 없습니다.</div>;
@@ -78,6 +79,7 @@ export function Home() {
           <button className="btn" onClick={() => c.go('transfer')}><Package size={17} aria-hidden="true" />업무 이관</button>
         </div>
       </div>
+      <ContinuityHome />
       <div className="row" style={{ marginTop: -12 }}>
         <button className="btn sm" onClick={() => setEditing(true)}><Pencil size={15} aria-hidden="true" />업무 정보 편집</button>
         <button className="btn sm" disabled={busy !== null} onClick={() => setCopying(true)}><Copy size={15} aria-hidden="true" />업무 복제</button>
@@ -372,26 +374,35 @@ export function SearchScreen() {
   );
 }
 
+const DOCUMENT_CATEGORY={official:'공문·공식 기준',procedure:'업무 절차',record:'수행 기록',memo:'개인 메모',other:'기타'};
+function DocumentClassification({doc}:{doc:Document}){
+  const c=useCtx(),{busy,error,run}=useRun(),[category,setCategory]=useState<NonNullable<Document['category']>>(doc.category??'other'),[version,setVersion]=useState(doc.versionLabel??''),[year,setYear]=useState(doc.applicableYear??''),[edition,setEdition]=useState<'unknown'|'draft'|'final'>(doc.editionStatus??'unknown');
+  return <form className="form" aria-label="자료 성격과 버전" onSubmit={async e=>{e.preventDefault();if(!c.detail)return;const result=await run('classify',()=>c.api.saveDocumentClassification(c.detail!.work.id,doc.id,category,version,{applicableYear:year,editionStatus:edition}));if(result)c.setDetail(result);}}><div className="grid2"><Field id="doc-category" label="자료 성격"><select id="doc-category" value={category} onChange={e=>setCategory(e.target.value as NonNullable<Document['category']>)}>{Object.entries(DOCUMENT_CATEGORY).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></Field><Field id="doc-version" label="자료 버전·기준일 (선택)"><input id="doc-version" placeholder="예: 2026-11 확정본" value={version} onChange={e=>setVersion(e.target.value)} /></Field><Field id="doc-year" label="적용 연도 (선택)"><input id="doc-year" inputMode="numeric" pattern="(?:19|20|21)[0-9]{2}" placeholder="예: 2026" value={year} onChange={e=>setYear(e.target.value)} /></Field><Field id="doc-edition" label="확정본 여부"><select id="doc-edition" value={edition} onChange={e=>setEdition(e.target.value as typeof edition)}><option value="unknown">확인 필요</option><option value="draft">잠정·초안</option><option value="final">확정본 (담당자 확인)</option></select></Field></div><p className="sub">자료 성격과 버전을 바꾸면 연결된 인계 항목·일정은 재검토 대상이 됩니다. 추출 성공과 내용 검토는 별도입니다.</p><div><button className="btn" disabled={busy!==null}><Busy on={busy!==null}>자료 정보 저장</Busy></button></div>{error&&<Note tone="fail">{error}</Note>}</form>;
+}
+
 export function Docs() {
   const c = useCtx();
   const d = c.detail;
   const { busy, error, run } = useRun();
   const [red, setRed] = useState('');
+  const [categoryFilter,setCategoryFilter]=useState('all');
   const [msg, setMsg] = useState('');
   const [confirmAction, setConfirmAction] = useState<'delete'|'replace'|null>(null);
   const [dropError, setDropError] = useState('');
   if (!d) return <NoWork />;
-  const doc = c.focusDoc ? d.documents.find((x) => x.id === c.focusDoc) : d.documents[0];
+  const documents=d.documents.filter(x=>categoryFilter==='all'||(x.category??'other')===categoryFilter);
+  const doc = c.focusDoc ? d.documents.find((x) => x.id === c.focusDoc) : documents[0];
   const perform = (key: string, action: () => Promise<WorkDetail>) => run(key, async () => { const result = await action(); c.setDetail(result); setMsg(result.indexStatus?.message ?? '문서 목록을 갱신했습니다.'); });
   return (
     <>
       <div className="page-head">
-        <div><h1>문서함</h1><p className="lead">등록된 문서의 처리 상태와 추출문을 확인합니다.</p></div>
+        <div><h1>업무 자료</h1><p className="lead">등록된 문서의 처리 상태와 추출문을 확인합니다.</p></div>
         <div className="row"><button className="btn" disabled={busy !== null} onClick={() => perform('folder', () => c.api.addDocumentFolder(d.work.id))}>폴더 추가</button><button className="btn pri" disabled={busy !== null} onClick={() => perform('add', () => c.api.addDocuments(d.work.id))}><Busy on={busy === 'add'}><Plus size={17} aria-hidden="true" /></Busy>파일 추가</button></div>
       </div>
       {error && <Note tone="fail">{error}</Note>}
       {dropError && <Note tone="fail">{dropError}</Note>}
       <p className="sub" aria-label="지원 문서 형식">지원 형식: {DOCUMENT_FORMAT_LABEL}. HTML은 실행 없이 본문만 추출합니다.</p>
+<Field id="category-filter" label="자료 성격별 보기"><select id="category-filter" value={categoryFilter} onChange={e=>{setCategoryFilter(e.target.value);c.setFocusDoc('');}}><option value="all">전체 자료</option>{Object.entries(DOCUMENT_CATEGORY).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></Field>
       <FolderMonitorPanel key={d.work.id} />
       {msg && <Note tone="ok">{msg}</Note>}
       <IndexStatus detail={d} />
@@ -409,10 +420,10 @@ export function Docs() {
       {d.documents.length === 0 ? <div className="empty">등록된 문서가 없습니다. [파일 추가]로 업무 자료를 선택하세요.</div> : (
         <div className="split">
           <ul className="stack" aria-label="문서 목록">
-            {d.documents.map((x) => (
+            {documents.map((x) => (
               <li key={x.id}><button className="pick" aria-current={doc?.id === x.id} onClick={() => { c.setFocusDoc(x.id); setRed(''); setMsg(''); }}>
                 <b className="mono" style={{ fontSize: 13.5, overflowWrap: 'anywhere' }}>{x.name}</b>
-                <span><DocBadge doc={x} /></span>
+                <span><DocBadge doc={x} /> · {DOCUMENT_CATEGORY[x.category??'other']}{x.versionLabel&&' · '+x.versionLabel}{x.applicableYear&&' · '+x.applicableYear+'년'}{x.editionStatus&&' · '+({unknown:'확정 여부 확인 필요',draft:'잠정·초안',final:'확정본'})[x.editionStatus]}</span>
                 <small>{x.pages ? `${x.pages}쪽 · ` : ''}{fmtDate(x.createdAt)} 추가</small>
               </button></li>
             ))}
@@ -420,6 +431,7 @@ export function Docs() {
           {doc && (
             <section className="card stack" style={{ gap: 14 }} aria-label="문서 상세">
               <div className="row" style={{ justifyContent: 'space-between' }}><h2 style={{ overflowWrap: 'anywhere' }}>{doc.name}</h2><DocBadge doc={doc} /></div>
+              <DocumentClassification key={`${doc.id}-${doc.category}-${doc.versionLabel}-${doc.applicableYear}-${doc.editionStatus}`} doc={doc} />
               <DocumentFailure key={`failure-${doc.id}`} doc={doc} workId={d.work.id} disabled={busy !== null} />
               {doc.secretReviewRequired ? (
                 <form className="form" onSubmit={async (e) => {

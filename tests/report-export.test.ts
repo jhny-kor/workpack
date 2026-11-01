@@ -1,15 +1,18 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { build } from 'esbuild';
+import {randomUUID} from 'node:crypto';
+import {makeContinuitySample} from '../src/shared/continuity-sample';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { unzipSync, strFromU8 } from 'fflate';
 import type { WorkDetail } from '../src/shared/contracts';
 import type { HandoverDraft } from '../src/shared/export-documents';
-import { buildHandoverDraft, createHandoverHwpx, splitReportText, type ReportSource } from '../src/main/exports/report';
+import { buildHandoverDraft as buildCurrentDraft, createHandoverHwpx, splitReportText, type ReportSource } from '../src/main/exports/report';
 import { configureDocumentWorker, configureDocumentModelRoot, parseDocument } from '../src/main/documents/parser';
 
 const work = (): WorkDetail => ({ work: { id: '8a1f9b09-0ffd-4812-b61a-5ef310407ab9', title: '합성 정산 업무', purpose: '등록한 금액을 대조하고 정산합니다.', owner: '합성 담당자', cycle: '매월', revision: 3, updatedAt: '2026-10-27T00:00:00.000Z', systems: '합성 정산 시스템' }, steps: [{ title: '입력 자료 수집', description: '자료 목록과 금액을 확인합니다.', inputs: '정산표', outputs: '수집 목록' }, { title: '금액 대조', description: '대조 결과는 담당자가 확인합니다.', outputs: '대조표' }], documents: [{ id: 'source-one', name: '정산절차.md', status: 'ready', secretReviewRequired: false, markdown: '검토된 정산 절차', createdAt: '2026-10-27T00:00:00.000Z' }], confirmations: [{ id: '32954614-aaf6-4f5f-9840-033628fa0b1d', question: '최종 보고 대상?', assignee: '', answer: '', status: 'pending', updatedAt: '2026-10-27T00:00:00.000Z' }], scenarios: [], credentials: [] });
 const sources: ReportSource[] = [{ id: 'source-one', name: '정산절차.md', location: '본문', text: '검토된 정산 절차는 정산표의 금액을 대조하고 차이가 있으면 담당자에게 확인합니다.' }];
+const buildHandoverDraft: typeof buildCurrentDraft = (detail, sources, snapshot, options) => buildCurrentDraft(detail, sources, snapshot, { ...options, templateId: 'legacy' });
 let runtime: string;
 beforeAll(async () => {
   runtime = await mkdtemp(resolve('.document-tests-report-'));
@@ -41,6 +44,16 @@ describe('인수인계서 작성·HWPX 출력', () => {
     expect(result.mode).toBe('ai'); expect(result.markdown).toContain('근거: [1]'); expect(result.markdown).not.toContain('[999]');
     expect(result.markdown).toContain('확인 필요: 최종 보고 대상');
     expect(partials[0].markdown).toContain('작성 중인 초안'); expect(partials.at(-1)?.markdown).not.toContain('작성 중인 초안');
+  });
+
+  it.each([false,true])('기본·AI 문서에서 같은 공유 일정·단계·미결 상태를 유지한다: AI=%s',async useAi=>{
+    const detail=makeContinuitySample(work().work,randomUUID,new Date('2026-11-01T00:00:00Z'));
+    detail.continuity!.schedules[0].title='STRUCTURED_SCHEDULE_ONLY';detail.continuity!.milestones[0].output='STRUCTURED_OUTPUT_ONLY';
+    const refs:ReportSource[]=detail.documents.map(d=>({id:d.id,name:d.name,text:d.markdown,location:'합성 원문'}));
+    const result=await buildHandoverDraft(detail,refs,'snapshot',{...(useAi?{respond:async(system:string,user:string)=>{const input=JSON.parse(user);return JSON.stringify(system.startsWith('HANDOVER_SUMMARY')?{text:'자료를 대조합니다.'}:{text:'담당자가 원문을 검토합니다.',sourceIds:input.sources.map((s:{id:string})=>s.id),missing:[]});}}:{})});
+    expect(result.markdown).toContain('STRUCTURED_SCHEDULE_ONLY');expect(result.markdown).toContain('STRUCTURED_OUTPUT_ONLY');
+    expect(result.markdown.match(/- 미결:/gu)).toHaveLength(2);expect(result.markdown).toContain('내용 검토 여부와 해결 여부는 별도');
+    expect(result.markdown).toContain('협력기관 운영일 미정');expect(result.markdown).toContain('날짜 미정');
   });
 
   it('잘못된 출처 응답을 거부하고 이미 작성된 초안은 콜백으로 남긴다', async () => {

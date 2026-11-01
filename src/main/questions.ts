@@ -12,7 +12,7 @@ export function sourceFingerprint(detail:WorkDetail,documentId:string):string|un
     if(item)content=['scenario',item.title,item.condition,item.content,item.status];
   } else {
     const item=detail.documents.find(item=>item.id===documentId);
-    if(item)content=['document',item.name,item.markdown,item.status,item.secretReviewRequired,item.parseInfo?.sourceSha256??''];
+    if(item)content=['document',item.name,item.markdown,item.status,item.secretReviewRequired,item.parseInfo?.sourceSha256??'',item.category??'',item.versionLabel??'',item.applicableYear??'',item.editionStatus??''];
   }
   return content===undefined?undefined:createHash('sha256').update(JSON.stringify(content)).digest('hex');
 }

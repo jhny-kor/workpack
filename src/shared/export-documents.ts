@@ -7,6 +7,7 @@ export interface ExportSource {
 }
 export interface ExportGenerationOptions { sourceIds: string[]; useAi: boolean; }
 export interface HandoverDraft {
+  templateId?:'office-v1';
   snapshot: string;
   createdAt: string;
   updatedAt: string;

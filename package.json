@@ -1,7 +1,7 @@
 {
   "name": "workpack-desktop",
   "productName": "WorkPack",
-  "version": "0.4.0",
+  "version": "0.6.0",
   "private": true,
   "allowScripts": {
     "electron-winstaller@5.4.4": true,

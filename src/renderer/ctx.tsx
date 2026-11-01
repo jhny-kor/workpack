@@ -1,10 +1,13 @@
 import { createContext, useContext } from 'react';
+import type { WorkspaceRole } from '../shared/continuity';
 import type { PublicSettings, RuntimeCheck, Work, WorkDetail, WorkPackApi } from '../shared/contracts';
 
-export type View = 'home' | 'search' | 'docs' | 'confirm' | 'manual' | 'vault' | 'transfer' | 'settings';
+export type View = 'home' | 'search' | 'docs' | 'confirm' | 'manual' | 'vault' | 'transfer' | 'settings' | 'handover' | 'calendar' | 'milestones' | 'receiver';
 
 export interface Ctx {
   api: WorkPackApi;
+  role: WorkspaceRole;
+  setRole: (role: WorkspaceRole) => void;
   preview: boolean;
   settings: PublicSettings | null;
   checks: RuntimeCheck[];

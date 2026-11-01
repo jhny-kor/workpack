@@ -44,7 +44,7 @@ test('점검표는 담당자와 확인자를 입력해야 완료되고 편집·�
   await editor.getByRole('button', { name: '점검 항목 저장', exact: true }).click();
   await checklist.getByRole('button', { name: '문서 원본과 추출문 대조 완료 완료 취소', exact: true }).click();
   await expect(checklist).toContainText('0 / 4 완료');
-  await page.getByRole('button', { name: '문서함', exact: true }).click();
+  await page.getByRole('button', { name: '업무 자료', exact: true }).click();
   await page.getByRole('button', { name: '업무 홈', exact: true }).click();
   await expect(checklist).toContainText('문서 원본과 추출문 대조 완료');
   await expect(checklist).toContainText('0 / 4 완료');
@@ -76,7 +76,7 @@ test('저장 답변의 근거 교체를 표시하고 최신 근거로 다시 질
   await page.getByRole('button', { name: '검색·질문', exact: true }).click();
   await ask(page, '금액 차이', 1);
   await expect(page.getByLabel('답변 근거 최신성')).toContainText('저장 당시의 근거가 유지되고 있습니다.');
-  await page.getByRole('button', { name: '문서함', exact: true }).click();
+  await page.getByRole('button', { name: '업무 자료', exact: true }).click();
   await page.getByRole('button', { name: /월말정산_절차.hwpx/ }).click();
   await page.getByRole('button', { name: '문서 교체', exact: true }).click();
   await page.getByRole('button', { name: '교체할 파일 선택', exact: true }).click();
@@ -95,7 +95,7 @@ test('저장 답변의 근거 교체를 표시하고 최신 근거로 다시 질
 });
 
 test('폴더 변경 가져오기 후 검토 전에는 검색에서 제외하고 검토 뒤 반영한다', async ({ page }) => {
-  await page.getByRole('button', { name: '문서함', exact: true }).click();
+  await page.getByRole('button', { name: '업무 자료', exact: true }).click();
   const monitor = page.getByRole('region', { name: '문서 폴더 변경 확인', exact: true });
   await monitor.getByRole('button', { name: '폴더 연결', exact: true }).click();
   await expect(monitor).toContainText('합성 예시 문서 폴더');
@@ -106,14 +106,14 @@ test('폴더 변경 가져오기 후 검토 전에는 검색에서 제외하고 
   await page.getByRole('button', { name: '검색·질문', exact: true }).click();
   await ask(page, 'qzfolderdelta93', 1);
   await expect(page.getByText('찾은 근거가 없습니다.', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '문서함', exact: true }).click();
+  await page.getByRole('button', { name: '업무 자료', exact: true }).click();
   await page.getByRole('button', { name: /폴더_새안내.txt/ }).click();
   await expect(page.getByLabel('검토 전 추출문')).toHaveCount(1);
   await page.getByRole('button', { name: '담당자 수기 검토 완료', exact: true }).click();
   await page.getByRole('button', { name: '검색·질문', exact: true }).click();
   await ask(page, 'qzfolderdelta93', 2);
   await expect(page.getByLabel('원문 발췌')).toContainText('qzfolderdelta93');
-  await page.getByRole('button', { name: '문서함', exact: true }).click();
+  await page.getByRole('button', { name: '업무 자료', exact: true }).click();
   await monitor.getByRole('button', { name: '연결 해제', exact: true }).click();
   await expect(monitor.getByText('합성 예시 문서 폴더', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /폴더_새안내.txt/ })).toBeVisible();
@@ -130,7 +130,7 @@ test('버전 비교는 처음 모두 미선택이며 선택한 추가·삭제만
   await expect(comparison.getByRole('button', { name: '선택 0건 반영', exact: true })).toBeDisabled();
   await comparison.getByRole('button', { name: '선택 0건 반영', exact: true }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: '/tmp/workpack-evolution-comparison-preview.png' });
-  await page.getByRole('button', { name: '문서함', exact: true }).click();
+  await page.getByRole('button', { name: '업무 자료', exact: true }).click();
   await expect(page.getByRole('button', { name: /추가_인계문서.txt/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /깨진_파일.hwp/ })).toBeVisible();
   await page.getByRole('button', { name: '업무 이관', exact: true }).first().click();
@@ -146,7 +146,7 @@ test('버전 비교는 처음 모두 미선택이며 선택한 추가·삭제만
   await comparison.getByRole('button', { name: '선택 2건 반영', exact: true }).click();
   await confirm.getByRole('button', { name: '삭제 포함하여 반영', exact: true }).click();
   await expect(comparison).toContainText('선택한 변경을 반영했습니다.');
-  await page.getByRole('button', { name: '문서함', exact: true }).click();
+  await page.getByRole('button', { name: '업무 자료', exact: true }).click();
   await expect(page.getByRole('button', { name: /추가_인계문서.txt/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /깨진_파일.hwp/ })).toHaveCount(0);
   await page.getByRole('button', { name: /월말정산_절차.hwpx/ }).click();

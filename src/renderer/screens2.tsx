@@ -287,6 +287,7 @@ export function Transfer() {
   const [documentBusy, setDocumentBusy] = useState(false);
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');
+  const [legacyExport,setLegacyExport]=useState(false);
   const [ipw, setIpw] = useState('');
   const [selectedPackage, setSelectedPackage] = useState(c.pendingPackages[0]?.id ?? '');
   const pendingId = c.pendingPackages.at(-1)?.id;
@@ -300,9 +301,9 @@ export function Transfer() {
     if (pw.length < 10) { setLocal('암호는 10자 이상이어야 합니다.'); return; }
     if (pw !== pw2) { setLocal('암호와 재입력이 일치하지 않습니다.'); return; }
     setLocal(''); setMsg(null);
-    const r = await run('exp', () => c.api.exportWork(d.work.id, pw));
+    const r = await run('exp', () => legacyExport?c.api.exportWork(d.work.id,pw):c.api.exportHandoverPackage(d.work.id,pw));
     if (r === undefined) return;
-    setPw(''); setPw2('');
+    setPw(''); setPw2('');if(r){await c.selectWork(d.work.id);}
     setMsg(r ? { tone: 'ok', text: `저장 위치: ${r.path}`, warnings: r.warnings } : { tone: 'info', text: '저장을 취소했습니다. 파일을 만들지 않았습니다.' });
   };
   const importIt = async () => {
@@ -321,10 +322,10 @@ export function Transfer() {
       <OperationStatus active={busy === 'exp' || busy === 'imp'} />
       <div className="grid2">
         <section className="card form">
-          <h2>내보내기</h2>
+          <h2>인계 묶음 내보내기</h2>
           <ul className="stack" style={{ gap: 4, fontSize: 14 }} aria-label="포함 항목">
-            <li>문서 {s.documents}건 · 확인 항목 {d.confirmations.length}건 · 매뉴얼 {d.scenarios.length}건 · 계정 {s.credentials}건</li>
-            <li>업무 시스템 인증정보는 암호화되어 파일에 포함됩니다.</li>
+            <li>문서 {s.documents}건 · 확인 항목 {d.confirmations.length}건 · 매뉴얼 {d.scenarios.length}건{legacyExport&&<> · 계정 {s.credentials}건</>}</li>
+            <li>{legacyExport?'업무 시스템 인증정보와 인증서 첨부도 포함합니다.':'인수인계서 HWPX · 일정 · 미결 · 검토 이력 · 전달·인수 기록을 함께 보관합니다. 계정 금고와 인증서 첨부는 제외합니다.'}</li>
           </ul>
           <Note tone="info">개인 AI API 키는 포함되지 않습니다. 받는 사람이 본인의 키를 직접 입력합니다.</Note>
           <Note>원본과 추출 자료가 함께 들어갑니다. 대용량 업무를 옮길 때는 저장 공간과 처리 시간을 확인하세요. 자료에 현재 개인 API 키가 발견되면 내보내기를 중단합니다.</Note>
@@ -333,6 +334,7 @@ export function Transfer() {
               아직 확인되지 않은 항목이 있습니다: 확인 필요 {s.pending}건, 답변 검토 전 {s.answered}건, 승인되지 않은 매뉴얼 {s.unapproved}건, 비밀값 검토 필요 문서 {s.secretPending}건, 처리가 끝나지 않은 문서 {s.notReady}건. 그대로 넘기면 받는 사람에게 미확인 상태로 전달됩니다.
             </Note>
           )}
+          <label className="check"><input type="checkbox" checked={legacyExport} onChange={e=>setLegacyExport(e.target.checked)} />기존 전체 이관 사용 — 업무 인증정보도 포함</label>
           <Field id="tp" label="암호 (10자 이상)"><input id="tp" type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" /></Field>
           <Field id="tp2" label="암호 재입력"><input id="tp2" type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" /></Field>
           <Note tone="warn">암호를 잃어버리면 복구할 수 없습니다. 암호는 파일과 별도로 안전하게 전달하세요. 같은 이름의 기존 파일을 덮어쓰지 않습니다.</Note>

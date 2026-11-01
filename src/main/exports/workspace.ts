@@ -6,7 +6,10 @@ import type { ExportGenerationOptions, ExportSource, ExportWorkspace, HandoverDr
 import { aiConfigured } from '../../shared/ai-providers';
 import { Store } from '../storage/store';
 import { seal, unseal } from '../storage/vault';
-import { buildHandoverDraft, createHandoverHwpx, type ReportSource } from './report';
+import {officeSnapshotData} from '../../shared/office-handover';
+import {validateOfficeHandover} from '../../shared/office-validation';
+import {invalidateOfficeBodyReview} from '../office-handover';
+import { buildHandoverDraft, createHandoverHwpx, syncOfficeDraft, officeHandoverFileName, type ReportSource } from './report';
 import { buildFolderPlan, normalizeFolderPlan, writeFolderArchive } from './folders';
 
 interface ExportHost { saveFile(name: string, extension: string): Promise<string | null>; }
@@ -26,15 +29,16 @@ export class ExportDocuments {
   constructor(private store: Store, private host: ExportHost) {}
 
   private clean<T>(id: string, value: T): T {
-    const structural=new Set(['id','originId','lineageId','documentId','sourceId','sourceIds','snapshot','createdAt','updatedAt','checkedAt','approvedAt','parsedAt','sha256','sourceSha256','status','mode','role','kind','format','parser','version','errorCode','templateId','sourceType','pageMode']);
+    const structural=new Set(['id','originId','lineageId','documentId','sourceId','sourceIds','snapshot','createdAt','updatedAt','checkedAt','approvedAt','parsedAt','sha256','sourceSha256','status','mode','role','kind','format','parser','version','errorCode','templateId','sourceType','pageMode','fingerprint','documentFingerprint','applicableYear','editionStatus','precision','reviewStatus','resolution','handoverDate','progressAsOf']);
     const visit = (v: unknown,field=''): unknown => structural.has(field) ? v : typeof v === 'string' ? this.store.sanitize(id, v) : Array.isArray(v) ? v.map(child=>visit(child,field)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([key, child]) => [key, visit(child,key)])) : v;
     return visit(value) as T;
   }
 
   snapshot(id: string) {
     const d = this.store.getWork(id);
+    if(d.officeHandover)return hash({facts:officeSnapshotData(d),handover:d.handover,redactions:this.store.secrets(id)});
     // Index readiness changes don't invalidate an otherwise unchanged document.
-    return hash({ work: d.work, steps: d.steps, documents: d.documents, confirmations: d.confirmations, scenarios: d.scenarios, handover: d.handover, redactions: this.store.secrets(id) });
+    return hash({ work: d.work, steps: d.steps, documents: d.documents, confirmations: d.confirmations, scenarios: d.scenarios, handover: d.handover, continuity:d.continuity, redactions: this.store.secrets(id) });
   }
 
   private detail(id: string) {
@@ -42,6 +46,7 @@ export class ExportDocuments {
     const clean=this.clean(id, { ...d, credentials: [] });
     // File types are structural; a short secret must never erase an extension.
     clean.documents=clean.documents.map((doc,index)=>{const name=d.documents[index].name,at=name.lastIndexOf('.');return {...doc,name:at<0?doc.name:this.store.sanitize(id,name.slice(0,at))+name.slice(at)};});
+    if(d.officeHandover)clean.officeHandover=validateOfficeHandover(d.officeHandover,undefined,value=>this.store.sanitize(id,value));
     return clean;
   }
 
@@ -68,7 +73,7 @@ export class ExportDocuments {
 
   get(id: string): ExportWorkspace {
     const snapshot = this.snapshot(id), report = this.read<HandoverDraft>(id, 'report'), folders = this.read<FolderPlan>(id, 'folders');
-    return { snapshot, aiReady: aiConfigured(this.store.getSettings()), sources: this.sources(this.detail(id)), report, folders, reportStale: !!report && report.snapshot !== snapshot, foldersStale: !!folders && folders.snapshot !== snapshot };
+    return { snapshot, aiReady: aiConfigured(this.store.getSettings()), sources: this.sources(this.detail(id)), report:report?syncOfficeDraft(this.detail(id),report):null, folders, reportStale: !!report && report.snapshot !== snapshot, foldersStale: !!folders && folders.snapshot !== snapshot };
   }
 
   private generation(id: string, input: ExportGenerationOptions, hooks: ExportHooks) {
@@ -85,18 +90,30 @@ export class ExportDocuments {
     const { detail, snapshot, guard, respond } = this.generation(id, input, hooks);
     const chunks = this.store.chunkTexts(id), selected = new Set(input.sourceIds);
     const sources: ReportSource[] = [];
-    for (const doc of detail.documents.filter(d => selected.has(d.id))) sources.push({ id: doc.id, name: doc.name, text: doc.markdown, location: [...new Set(chunks.filter(c => c.documentId === doc.id).map(c => this.store.sanitize(id, c.location)))].join(' · ') || '추출 본문' });
+    for (const doc of detail.documents.filter(d => selected.has(d.id))) sources.push({ id: doc.id, name: doc.name, text: doc.markdown,category:doc.category,applicableYear:doc.applicableYear,editionStatus:doc.editionStatus, location: [...new Set(chunks.filter(c => c.documentId === doc.id).map(c => this.store.sanitize(id, c.location)))].join(' · ') || '추출 본문' });
     for (const c of detail.confirmations.filter(c => selected.has('confirmation-' + c.id))) sources.push({ id: 'confirmation-' + c.id, name: c.question, text: c.answer, location: '담당자 확인 · ' + c.assignee });
     for (const s of detail.scenarios.filter(s => selected.has('scenario-' + s.id))) sources.push({ id: 'scenario-' + s.id, name: s.title, text: s.content, location: '승인 매뉴얼 · ' + (s.approvedBy ?? '') });
-    const result = await buildHandoverDraft(detail, sources, snapshot, { signal: hooks.signal, respond, onProgress: hooks.onProgress, onDraft: draft => { guard(); this.write(id, 'report', draft); } });
-    guard(); return this.write(id, 'report', result);
+    const previous=this.read<HandoverDraft>(id,'report');
+    const result = await buildHandoverDraft(detail, sources, snapshot, { signal: hooks.signal, respond, onProgress: hooks.onProgress, onDraft: draft => { guard(); if(!previous)this.write(id, 'report', draft); } });
+    guard();invalidateOfficeBodyReview(this.store,id,result);return this.write(id,'report',syncOfficeDraft(this.detail(id),result));
+  }
+
+  async packageReport(id:string,hooks:ExportHooks){
+    const snapshot=this.snapshot(id),detail=this.detail(id),current=this.get(id);
+    const guard=()=>{check(hooks.signal);hooks.guard?.();if(this.snapshot(id)!==snapshot)throw new Error('인계 묶음 작성 중 자료가 변경되었습니다. 다시 시도하세요.');};
+    guard();if(current.reportStale&&detail.officeHandover)throw new Error('문서가 변경되었습니다. HWPX 문서 화면에서 최신 초안을 검토·저장한 뒤 묶음을 내보내세요.');const sources:ReportSource[]=this.sources(detail).filter(s=>s.ready).map(s=>({id:s.id,name:s.name,...(s.kind==='document'?{category:detail.documents.find(d=>d.id===s.id)!.category,applicableYear:detail.documents.find(d=>d.id===s.id)!.applicableYear,editionStatus:detail.documents.find(d=>d.id===s.id)!.editionStatus}:{}),location:s.kind==='document'?'검토한 추출 본문':s.status,text:s.kind==='document'?detail.documents.find(d=>d.id===s.id)!.markdown:s.kind==='confirmation'?detail.confirmations.find(c=>'confirmation-'+c.id===s.id)!.answer:detail.scenarios.find(c=>'scenario-'+c.id===s.id)!.content}));
+    const draft=current.report&&!current.reportStale?current.report:await buildHandoverDraft(detail,sources,snapshot,{signal:hooks.signal});
+    const report=await createHandoverHwpx(detail,draft,hooks.signal);guard();
+    const folders=current.folders&&!current.foldersStale?current.folders:await buildFolderPlan(detail,snapshot,{signal:hooks.signal});
+    if(!current.folders||current.foldersStale)for(const entry of folders.entries){guard();try{const asset=this.store.getAsset(id,entry.documentId);try{entry.sourceSha256=createHash('sha256').update(asset.bytes).digest('hex');}finally{asset.bytes.fill(0);}}catch(error){if(entry.included)throw error;}}
+    return {report:report.bytes,workspace:{...current,report:draft,reportStale:false,folders,foldersStale:false},warnings:report.warnings.concat(current.reportStale?['이전 문서 초안은 이 PC에 보존하고 최신 인계 항목으로 묶음 문서를 작성했습니다.']:[])};
   }
 
   saveReport(id: string, input: HandoverDraft) {
     const previous = this.read<HandoverDraft>(id, 'report');
     if (!previous || !input || input.snapshot !== previous.snapshot || this.snapshot(id) !== previous.snapshot) throw new Error('자료가 변경되었습니다. 인수인계서 초안을 다시 생성하세요.');
     if (typeof input.markdown !== 'string' || !input.markdown.trim()) throw new Error('인수인계서 본문을 입력하세요.');
-    return this.write(id, 'report', { ...previous, markdown: input.markdown, updatedAt: new Date().toISOString() });
+    const result={...previous,markdown:input.markdown,updatedAt:new Date().toISOString()};invalidateOfficeBodyReview(this.store,id,result);return this.write(id,'report',syncOfficeDraft(this.detail(id),result));
   }
 
   async generateFolders(id: string, input: ExportGenerationOptions, hooks: ExportHooks) {
@@ -127,10 +144,11 @@ export class ExportDocuments {
   }
 
   async exportReport(id: string, hooks: ExportHooks): Promise<ExportedFile | null> {
-    const draft = this.read<HandoverDraft>(id, 'report');
+    const rawDraft=this.read<HandoverDraft>(id,'report');
+    const draft=rawDraft?syncOfficeDraft(this.detail(id),rawDraft):null;
     if (!draft) throw new Error('인수인계서 초안을 먼저 작성하세요.');
-    const draftHash=hash(draft); const guard = () => { this.guard(id, draft.snapshot, hooks); if(hash(this.read(id,'report'))!==draftHash)throw new Error('작성 중인 초안이 변경되었습니다. 다시 저장하세요.'); }; guard();
-    const target = await this.host.saveFile(fileTitle(this.detail(id).work.title) + '_인수인계서.hwpx', 'hwpx');
+    const draftHash=hash(rawDraft); const guard = () => { this.guard(id, draft.snapshot, hooks); if(hash(this.read(id,'report'))!==draftHash)throw new Error('작성 중인 초안이 변경되었습니다. 다시 저장하세요.'); }; guard();
+    const target = await this.host.saveFile(draft.templateId==='office-v1'?officeHandoverFileName(this.detail(id),draft):fileTitle(this.detail(id).work.title) + '_인수인계서.hwpx', 'hwpx');
     if (!target) { check(hooks.signal); return null; } guard();
     hooks.onProgress?.('HWPX를 생성하고 본문·이미지·출처를 검증합니다.', 0, 1);
     const output = await createHandoverHwpx(this.detail(id), draft, hooks.signal); guard();

@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { CircleCheck, Folder, House, KeyRound, MessageSquare, Package, Search, SlidersHorizontal, BookOpen, TriangleAlert } from 'lucide-react';
+import { CircleCheck, Menu, TriangleAlert, X } from 'lucide-react';
+import type { WorkspaceRole } from '../shared/continuity';
+import { NavIcon, type NavIconName, type NavColor } from './nav-icon';
+import { HandoverScreen, CalendarScreen, MilestonesScreen, ReceiverScreen } from './continuity-screens';
 import type { Bootstrap, WorkDetail } from '../shared/contracts';
 import { APP_DEVELOPER } from '../shared/app-info';
 import { aiConfigured, apiProvider, API_PROVIDERS, subscriptionMode } from '../shared/ai-providers';
@@ -10,10 +13,22 @@ import { Home, SearchScreen, Docs, Confirm } from './screens1';
 import { Manual, Vault, Transfer, Settings } from './screens2';
 import { Onboarding } from './onboarding';
 
-const NAV: { group: string; items: { v: View; label: string; icon: typeof House }[] }[] = [
-  { group: '업무 수행', items: [{ v: 'home', label: '업무 홈', icon: House }, { v: 'search', label: '검색·질문', icon: Search }, { v: 'manual', label: '상황별 매뉴얼', icon: BookOpen }] },
-  { group: '업무 정리', items: [{ v: 'docs', label: '문서함', icon: Folder }, { v: 'confirm', label: '추가 확인', icon: MessageSquare }, { v: 'vault', label: '계정·인증정보', icon: KeyRound }] },
-  { group: '넘겨주기·받기', items: [{ v: 'transfer', label: '업무 이관', icon: Package }] },
+const NAV: { group: string; items: { v: View; label: string; icon: NavIconName; color: NavColor }[] }[] = [
+  { group: '인수인계 작업 공간', items: [
+    { v: 'home', label: '업무 홈', icon: 'home', color: 'blue' },
+    { v: 'docs', label: '업무 자료', icon: 'folder', color: 'teal' },
+    { v: 'handover', label: '인수인계서', icon: 'doc', color: 'violet' },
+    { v: 'calendar', label: '업무 달력', icon: 'calendar', color: 'orange' },
+    { v: 'milestones', label: '마일스톤', icon: 'flag', color: 'rose' },
+    { v: 'receiver', label: '이어받은 업무', icon: 'handoff', color: 'cyan' },
+  ] },
+  { group: '자료 활용·관리', items: [
+    { v: 'search', label: '검색·질문', icon: 'search', color: 'blue' },
+    { v: 'manual', label: '상황별 매뉴얼', icon: 'manual', color: 'violet' },
+    { v: 'confirm', label: '추가 확인', icon: 'question', color: 'orange' },
+    { v: 'vault', label: '계정·인증정보', icon: 'key', color: 'slate' },
+    { v: 'transfer', label: '업무 이관', icon: 'package', color: 'cyan' },
+  ] },
 ];
 
 export default function App() {
@@ -21,6 +36,10 @@ export default function App() {
   const [boot, setBoot] = useState<Bootstrap | null>(null);
   const [detail, setDetailRaw] = useState<WorkDetail | null>(null);
   const [view, setView] = useState<View>('home');
+  const [role, setRoleRaw] = useState<WorkspaceRole>(() => { try { return localStorage.getItem('workpack-workspace-role') === 'receiver' ? 'receiver' : 'sender'; } catch { return 'sender'; } });
+  const [navigationOpen, setNavigationOpen] = useState(false);
+  const [sampleLoading, setSampleLoading] = useState(false);
+  const setRole = useCallback((next: WorkspaceRole) => { setRoleRaw(next); try { localStorage.setItem('workpack-workspace-role', next); } catch { /* Role remains available for this run. */ } }, []);
   const [onboard, setOnboard] = useState(false);
   const [onboardingStart, setOnboardingStart] = useState(1);
   const [error, setError] = useState('');
@@ -119,9 +138,9 @@ export default function App() {
   }, [load, selectWork]);
 
   const ctx: Ctx = useMemo(() => ({
-    api, preview, settings: boot?.settings ?? null, checks: boot?.checks ?? [], pendingPackages: boot?.pendingPackages ?? [], works: boot?.works ?? [], detail, setDetail, selectWork, removeWork,
-    reload: async () => { await load(); }, view, go: (v) => { if (!detail || activeWork.current === detail.work.id) setView(v); }, manualFilter, setManualFilter, focusConfirm, setFocusConfirm, focusDoc, setFocusDoc, focusScenario, setFocusScenario,
-  }), [api, preview, boot, detail, setDetail, selectWork, removeWork, load, view, manualFilter, focusConfirm, focusDoc, focusScenario]);
+    api, role, setRole, preview, settings: boot?.settings ?? null, checks: boot?.checks ?? [], pendingPackages: boot?.pendingPackages ?? [], works: boot?.works ?? [], detail, setDetail, selectWork, removeWork,
+    reload: async () => { await load(); }, view, go: (v) => { if (!detail || activeWork.current === detail.work.id) setView(v); setNavigationOpen(false); }, manualFilter, setManualFilter, focusConfirm, setFocusConfirm, focusDoc, setFocusDoc, focusScenario, setFocusScenario,
+  }), [api, role, setRole, preview, boot, detail, setDetail, selectWork, removeWork, load, view, manualFilter, focusConfirm, focusDoc, focusScenario]);
 
   const banner = boot?.demoMode ? <div className="preview-banner" role="status"><span>실제 구독 연결 데모 · 임시 업무 프로필</span><span style={{fontWeight:400}}>이 PC의 공식 CLI 계정을 사용합니다. 연결 테스트는 실제 요청이며 구독 사용량·추가 크레딧을 소모할 수 있습니다. 기존 업무 DB는 변경하지 않습니다.</span></div> : preview && (
     <div className="preview-banner" role="status">
@@ -155,29 +174,30 @@ export default function App() {
   const connectionState = s?.connectionCheck?.state ?? 'unverified';
   const connected = configured && connectionState === 'verified';
   const screens: Record<View, ReactElement> = {
-    home: <Home />, search: <SearchScreen />, docs: <Docs />, confirm: <Confirm />, manual: <Manual />, vault: <Vault />, transfer: <Transfer />, settings: <Settings />,
+    home: <Home />, handover: <HandoverScreen />, calendar: <CalendarScreen />, milestones: <MilestonesScreen />, receiver: <ReceiverScreen />, search: <SearchScreen />, docs: <Docs />, confirm: <Confirm />, manual: <Manual />, vault: <Vault />, transfer: <Transfer />, settings: <Settings />,
   };
 
   return (
     <CtxR.Provider value={ctx} key={detail.work.id}>
       <div className="shell">
         {banner}
-        <header className="titlebar"><img className="logo" src="./workpack-icon.png" alt="" /><b>WorkPack</b><span className="sub">/</span><span className="titlebar-context">{detail.work.title}</span><small className="developer-credit">개발자 · {APP_DEVELOPER}</small></header>
+        <header className="titlebar workspace-titlebar"><button className="menu-toggle" aria-label={navigationOpen ? '메뉴 닫기' : '메뉴 열기'} aria-expanded={navigationOpen} onClick={() => setNavigationOpen(value => !value)}>{navigationOpen ? <X size={20} /> : <Menu size={20} />}</button><img className="logo" src="./workpack-icon.png" alt="" /><b>WorkPack</b><span className="sub">/</span><span className="titlebar-context">{detail.work.title}</span><div className="role-switch" role="group" aria-label="업무 보기 역할"><button aria-pressed={role === 'sender'} onClick={() => setRole('sender')}>인계자</button><button aria-pressed={role === 'receiver'} onClick={() => setRole('receiver')}>후임자</button></div><small className="developer-credit">개발자 · {APP_DEVELOPER}</small></header>
         <div className="body">
-          <nav className="nav" aria-label="주 메뉴">
+          <nav className="nav" data-open={navigationOpen} aria-label="주 메뉴">
             <div className="work-select">
               <span id="ws">현재 업무</span>
               <select aria-labelledby="ws" value={detail.work.id} onChange={(e) => { void selectWork(e.target.value); }}>
                 {ctx.works.map((w) => <option key={w.id} value={w.id}>{w.title}</option>)}
               </select>
               <button className="btn sm" style={{marginTop:8}} onClick={()=>{setOnboardingStart(4);setOnboard(true);}}>새 업무 / 가져오기</button>
+              <button className="btn sm sample-load" disabled={sampleLoading} onClick={() => { setSampleLoading(true); void api.loadContinuitySample().then(next => { setDetail(next); setView('home'); setNavigationOpen(false); }).catch(e => setError(errMsg(e))).finally(() => setSampleLoading(false)); }}>{sampleLoading ? '예시를 불러오는 중…' : '원격협진 예시 불러오기'}</button>
             </div>
             {NAV.map((g) => (
               <div key={g.group}>
                 <div className="nav-group">{g.group}</div>
                 {g.items.map((it) => (
-                  <button key={it.v} className="nav-item" aria-label={it.label} aria-current={view === it.v ? 'page' : undefined} onClick={() => setView(it.v)}>
-                    <it.icon size={18} aria-hidden="true" />
+                  <button key={it.v} className="nav-item" aria-label={it.label} aria-current={view === it.v ? 'page' : undefined} onClick={() => { setView(it.v); setNavigationOpen(false); }}>
+                    <NavIcon name={it.icon} color={it.color} />
                     <span className="grow">{it.label}</span>
                     {it.v === 'docs' && processing > 0 && <span className="badge info">처리 중 {processing}</span>}
                     {it.v === 'docs' && folderChanges > 0 && <span className="badge warn" aria-label="연결 폴더 변경">변경 {folderChanges}</span>}
@@ -194,8 +214,8 @@ export default function App() {
                   <small>답변 {s && subscriptionMode(s) ? '구독 기본 모델' : s?.model || '모델 미지정'} · 검색 {s?.embeddingProvider === 'internal' ? '사내 모델' : '로컬 모델'}</small>
                 </div>
               </div>
-              <button className="nav-item" aria-current={view === 'settings' ? 'page' : undefined} onClick={() => setView('settings')}>
-                <SlidersHorizontal size={18} aria-hidden="true" />설정
+              <button className="nav-item" aria-current={view === 'settings' ? 'page' : undefined} onClick={() => { setView('settings'); setNavigationOpen(false); }}>
+                <NavIcon name="settings" color="slate" />설정
               </button>
             </div>
           </nav>

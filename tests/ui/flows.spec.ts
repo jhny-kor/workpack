@@ -116,7 +116,7 @@ test('시안 화면·검색 근거와 원문을 연결한다',async({page})=>{
   await expect(page.getByText('키워드 검색 결과 · AI 답변 아님',{exact:true})).toBeVisible();await expect(page.getByLabel('원문 발췌')).toBeVisible();
 });
 test('문서를 수기 검토하고 마스킹된 추출문을 표시한다',async({page})=>{
-  await page.getByRole('button',{name:'문서함',exact:true}).click();await page.getByRole('button',{name:/시스템_접속안내.docx/}).click();
+  await page.getByRole('button',{name:'업무 자료',exact:true}).click();await page.getByRole('button',{name:/시스템_접속안내.docx/}).click();
   await page.getByText('이 PC에서 추출문 검토하기',{exact:true}).click();await expect(page.getByLabel('검토 전 추출문')).toContainText('예시-합성-비밀값-0000');
   await page.getByLabel('가려야 할 값 (한 줄에 하나)').fill('예시-합성-비밀값-0000');await page.getByRole('button',{name:'값 가리고 검토 완료',exact:true}).click();await expect(page.getByLabel('추출문',{exact:true})).not.toContainText('예시-합성-비밀값-0000');
 });
@@ -157,7 +157,7 @@ test('업무 정보와 단계 순서를 편집하고 누락 정보 질문을 중
   await page.getByRole('button',{name:'업무 홈',exact:true}).click();await page.getByRole('button',{name:'누락 정보 질문 만들기',exact:true}).click();await expect(page.getByRole('list',{name:'확인 항목 목록'}).locator('li')).toHaveCount(count);
 });
 test('문서 재시도·교체·삭제와 폴더 추가를 확인 절차로 수행한다',async({page})=>{
-  await page.getByRole('button',{name:'문서함',exact:true}).click();await page.getByRole('button',{name:/깨진_파일.hwp/}).click();await page.getByRole('button',{name:'처리 다시 시도',exact:true}).click();
+  await page.getByRole('button',{name:'업무 자료',exact:true}).click();await page.getByRole('button',{name:/깨진_파일.hwp/}).click();await page.getByRole('button',{name:'처리 다시 시도',exact:true}).click();
   await expect(page.getByRole('button',{name:'담당자 수기 검토 완료',exact:true})).toBeEnabled();
   await page.getByRole('button',{name:'문서 교체',exact:true}).click();await page.getByRole('button',{name:'교체할 파일 선택',exact:true}).click();await expect(page.getByRole('heading',{name:'교체된_예시문서.txt',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'담당자 수기 검토 완료',exact:true}).click();await expect(page.getByText(/문서 검토 후 자동 색인 동작 예시/).first()).toBeVisible();
@@ -191,7 +191,7 @@ test('화면 상태와 콘솔을 확인하고 결과 화면을 기록한다',asy
   await page.locator('main').evaluate(node=>{node.scrollTop=0;});await page.screenshot({path:'/tmp/workpack-ui-desktop.png'});await page.setViewportSize({width:900,height:650});await page.getByRole('button',{name:'업무 홈',exact:true}).click();await expect(page.getByRole('button',{name:'업무 정보 편집',exact:true})).toBeVisible();const heading=page.getByRole('heading',{name:'월말 정산 업무 (예시)',exact:true});await expect(heading).toBeInViewport();expect((await heading.boundingBox())!.width).toBeGreaterThan(300);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(await page.locator('main').evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);await page.screenshot({path:'/tmp/workpack-ui-small.png'});expect(errors).toEqual([]);
 });
 test('문서 드롭과 실행 중 취소가 동작하며 취소 자료는 추가하지 않는다',async({page})=>{
-  await page.getByRole('button',{name:'문서함',exact:true}).click();
+  await page.getByRole('button',{name:'업무 자료',exact:true}).click();
   await expect(page.locator('[aria-label="지원 문서 형식"]')).toContainText('PPTX');
   await expect(page.locator('[aria-label="지원 문서 형식"]')).toContainText('HTML');
   await expect(page.locator('[aria-label="지원 문서 형식"]')).toContainText('HML/XML');
@@ -288,7 +288,7 @@ test('시작 시 받은 파일을 유지하고 열기 요청만 닫을 수 있�
 });
 
 test('문서 구조·메타데이터와 추출 이미지의 확인 안내를 제공한다', async ({ page }) => {
-  await page.getByRole('button', { name: '문서함', exact: true }).click();
+  await page.getByRole('button', { name: '업무 자료', exact: true }).click();
   await page.getByRole('button', { name: '문서 구조·이미지 확인', exact: true }).click();
   const details = page.getByRole('region', { name: '문서 구조와 추출 이미지' });
   await expect(details).toContainText('kordoc');
@@ -303,7 +303,7 @@ test('문서 구조·메타데이터와 추출 이미지의 확인 안내를 제
 
 test('암호 문서는 이번 처리만 암호를 사용하고 실패 후 입력을 지워 다시 시도한다', async ({ page }) => {
   await fixtureBridge(page, { passwordDoc: true });
-  await page.getByRole('button', { name: '문서함', exact: true }).click();
+  await page.getByRole('button', { name: '업무 자료', exact: true }).click();
   const password = page.getByLabel('문서 열기 암호 (이번 처리만 사용)', { exact: true });
   await password.fill('wrong-password');
   await page.getByRole('button', { name: '처리 다시 시도', exact: true }).click();

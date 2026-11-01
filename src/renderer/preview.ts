@@ -4,6 +4,11 @@ import type {
 import { SCENARIO_TEMPLATES } from '../shared/templates';
 import { apiBaseUrl, apiProvider } from '../shared/ai-providers';
 import { CLAUDE_SUBSCRIPTION_MODELS } from '../shared/subscription-models';
+import { makeContinuitySample } from '../shared/continuity-sample';
+import { getContinuity, EMPTY_DUE, koreaToday, dueLabel, REVIEW_LABEL, type Continuity, type ContinuityProposal, type HandoverEntry, type ScheduleItem, type ReviewRecord } from '../shared/continuity';
+import { validateContinuity } from '../shared/continuity-validation';
+import { getOfficeHandover, officeSnapshotData, officeDocumentContent, officeQuestions, OFFICE_CHAPTERS, type OfficeHandover } from '../shared/office-handover';
+import { validateOfficeForm, validateOfficeHandover } from '../shared/office-validation';
 import { getHandoverChecklist, validateHandover } from '../shared/handover';
 import type { FolderMonitor } from '../shared/folder-monitor';
 import type { PackageComparisonPreview } from '../shared/package-comparison';
@@ -12,11 +17,32 @@ import type { ExportSource, FolderPlan, HandoverDraft } from '../shared/export-d
 /** 브라우저 미리보기 전용 예시 어댑터. 모든 값은 소스 내 합성 데이터이며 메모리에만 존재합니다. */
 const PV = '[디자인 미리보기 · 예시 데이터]';
 const wait = (ms = 250) => new Promise<void>((r) => setTimeout(r, ms));
-let seq = 100;
-const nid = (p: string) => `${p}-${++seq}`;
+const nid = (_prefix: string) => crypto.randomUUID();
 const iso = (d: string) => new Date(d).toISOString();
 const nowIso = () => new Date().toISOString();
 const clone = <T,>(v: T): T => structuredClone(v);
+
+function previewOfficeMarkdown(detail: WorkDetail, sources: ExportSource[], createdAt: string) {
+  const office = getOfficeHandover(detail), continuity = getContinuity(detail);
+  const cell = (value: string) => (value || '확인 필요').replace(/\|/gu, '\\|').replace(/\r?\n/gu, ' / ');
+  const section = (key: keyof typeof office.notApplicable, body: string) => office.notApplicable[key] ? `해당 없음 · 사유: ${office.notApplicable[key]}` : body || '확인 필요';
+  const evidence = (citations: Citation[]) => citations.map(source => `${source.name} · ${source.location}${detail.documents.some(doc => doc.id === source.documentId && doc.status === 'ready' && !doc.secretReviewRequired) || detail.confirmations.some(answer => 'confirmation-' + answer.id === source.documentId && answer.status === 'reviewed') || detail.scenarios.some(scenario => 'scenario-' + scenario.id === source.documentId && scenario.status === 'approved') ? '' : ' · 재검토 필요 — 과거 연결 기록 보존'}`).join(' / ') || '연결 근거 확인 필요';
+  const pending = [...continuity.items, ...continuity.schedules].filter(item => item.reviewStatus !== 'reviewed');
+  const historical = [...office.progressEvidence, ...continuity.items.flatMap(item => item.evidence), ...continuity.schedules.flatMap(item => item.evidence)].filter(source => !sources.some(selected => selected.id === source.documentId));
+  const questions = [...officeQuestions(detail), ...pending.map(item => `${item.title}: ${REVIEW_LABEL[item.reviewStatus]} 내용을 확인해 주세요.`), ...(historical.length ? ['변경·삭제되었거나 버전 확인이 필요한 근거가 있습니다. 기존 기록은 보존했으며 재검토가 필요합니다.'] : [])];
+  const catalog = sources.map((source, index) => { const doc = detail.documents.find(doc => doc.id === source.id); return `[${index + 1}] ${source.name} · 검토된 합성 자료${doc ? `\n자료 성격: ${doc.category || '확인 필요'} · 적용 연도: ${doc.applicableYear || '확인 필요'} · 판본: ${doc.editionStatus === 'final' ? '확정' : doc.editionStatus === 'draft' ? '초안' : '확인 필요'}` : ''}`; }).concat([...new Map(historical.map(source => [source.documentId + ':' + source.location, source])).values()].map(source => `과거 연결 근거: ${source.name} · ${source.location} · 재검토 필요 — 과거 연결 기록 보존`)).join('\n\n');
+  const chapters = [
+    `| 항목 | 내용 |\n|---|---|\n| 업무명 | ${cell(detail.work.title)} |\n| 기관 | ${cell(office.organization)} |\n| 부서 | ${cell(office.department)} |\n| 실제 인계 기준일 | ${cell(office.handoverDate)} |\n| 인계자 | ${cell(office.sender)} |\n| 인수자 | ${cell(office.receiver)} |\n| 이번 인계 적용 기간 | ${cell(office.scopePeriod)} |`,
+    section('overview', `${detail.work.purpose || '업무 목적 확인 필요'}\n\n업무 주기: ${detail.work.cycle || '확인 필요'}`),
+    section('procedure', continuity.items.filter(item => item.kind === 'procedure').map(item => `${item.title}\n${item.content}\n담당: ${item.assignee || '확인 필요'} · ${REVIEW_LABEL[item.reviewStatus]} · ${evidence(item.evidence)}`).join('\n\n') || detail.steps.map((step, index) => `${index + 1}. ${step.title}: ${step.description}`).join('\n\n')),
+    section('progress', `현황 기준일: ${office.progressAsOf || '확인 필요'}\n\n${office.progressSummary || '현재 추진 현황·실적 확인 필요. 지침을 현재 실적으로 해석하지 않았습니다.'}\n\n현황 근거: ${evidence(office.progressEvidence)}`),
+    section('issues', continuity.items.filter(item => item.kind === 'issue').map(item => `${item.title} · ${item.resolution === 'open' ? '미결 유지' : '해결 기록 있음'} · ${REVIEW_LABEL[item.reviewStatus]}\n${item.content}\n확인할 사람: ${item.assignee || '확인 필요'}\n다음 확인: ${dueLabel(item.nextCheck)}\n근거: ${evidence(item.evidence)}`).join('\n\n') || '현안·미결사항 유무 확인 필요. 자료가 없다는 이유로 미결 없음으로 판단하지 않았습니다.'),
+    section('schedule', continuity.schedules.map(item => `${item.title} · ${dueLabel(item.due)}\n담당: ${item.assignee || '확인 필요'}\n${item.task}\n${item.done ? '수행 확인됨' : '미완료'} · ${evidence(item.evidence)}`).concat(continuity.milestones.map(stage => `${stage.title} · ${stage.status === 'done' ? '완료 확인됨' : '진행 확인 필요'}\n산출물: ${stage.output || '확인 필요'}\n완료 조건: ${stage.completionCriteria || '확인 필요'}`)).join('\n\n') || '향후 일정과 단계 확인 필요'),
+    section('resources', continuity.items.filter(item => item.kind === 'role' || item.kind === 'first-task').map(item => `${item.title}\n${item.content}\n${evidence(item.evidence)}`).join('\n\n') || '관계자 역할·권한 신청 경로·자료 보관 위치 확인 필요. 비밀번호·토큰을 포함하지 않습니다.'),
+    `확인 필요 사항\n${questions.map(question => '- ' + question).join('\n') || '기본정보와 현황의 확인 질문을 보완했습니다. 문서와 원문 대조는 별도입니다.'}\n\n첨부·근거 목록\n${catalog || '선택한 근거 없음'}\n\n문서 내용 검토·현안 해결·업무 수행·전달·인수 확인을 각각 기록합니다. 서명·날인·결재 완료를 생성하지 않았습니다.`,
+  ];
+  return `# 사무인수인계서\n\n문서 검토 상태: 검토 전 초안\n\n문서 작성일: ${new Date(createdAt).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul' })}\n\n${PV} 실제 문서 파일은 생성하지 않은 합성 미리보기입니다.\n\n범용 양식이며 특정 기관의 지정 서식으로 확인하지 않았습니다.\n\n${OFFICE_CHAPTERS.map((title, index) => `## ${index + 1}. ${title}\n\n${chapters[index]}`).join('\n\n')}`;
+}
 
 function seed(): { detail: WorkDetail; secrets: Record<string, string> } {
   const work: Work = {
@@ -25,31 +51,31 @@ function seed(): { detail: WorkDetail; secrets: Record<string, string> } {
     revision: 3, updatedAt: iso('2026-09-28T10:00:00'),
   };
   const documents: Document[] = [
-    { id: 'pv-d1', name: '월말정산_절차.hwpx', status: 'ready', pages: 12, createdAt: iso('2026-09-25T09:00:00'), secretReviewRequired: false,
+    { id: '00000000-0000-4000-8000-000000000001', name: '월말정산_절차.hwpx', status: 'ready', pages: 12, createdAt: iso('2026-09-25T09:00:00'), secretReviewRequired: false,
       markdown: '# 월말 정산 업무 절차\n\n## 4. 금액 대조\n\n4.1 회계 시스템에서 내려받은 거래처별 거래 내역과 은행 입금 내역을 정산_검토표의 ‘대조’ 시트에 붙여 넣는다.\n\n4.2 금액이 일치하지 않으면 먼저 거래일자를 확인한다. 월말 마감 전후에 입금된 건은 다음 달 내역에 포함되어 차이가 생길 수 있다.\n\n4.3 거래일자를 맞춘 뒤에도 차이가 남는 건은 ‘차이 사유’ 열에 사유와 금액을 기록한다.\n\n4.4 차이 사유가 확인되지 않는 건은 정산 예외처리 절차에 따라 처리한다.\n\n## 5. 검토 요청\n\n5.1 대조가 끝난 검토표를 전자결재로 상신하고, 차이 사유가 있는 건은 별도 목록으로 첨부한다.\n\n5.2 검토자는 차이 사유와 증빙을 확인한 뒤 승인 또는 반려한다.' },
-    { id: 'pv-d2', name: '정산_예외처리.pdf', status: 'review-needed', pages: 8, createdAt: iso('2026-09-25T11:00:00'), secretReviewRequired: false,
+    { id: '00000000-0000-4000-8000-000000000002', name: '정산_예외처리.pdf', status: 'review-needed', pages: 8, createdAt: iso('2026-09-25T11:00:00'), secretReviewRequired: false,
       error: '스캔 문서입니다. 글자 인식 결과 2쪽의 확인이 필요합니다.',
       markdown: '# 정산 예외처리\n\n사유를 확인할 수 없는 차이는 예외 처리 대상으로 표시하고 검토 요청 때 함께 넘긴다.\n\n예외 처리 대상 목록에는 거래처, 금액, 확인한 날짜를 적는다.' },
-    { id: 'pv-d3', name: '정산_검토표.xlsx', status: 'ready', pages: 4, createdAt: iso('2026-09-26T09:30:00'), secretReviewRequired: false,
+    { id: '00000000-0000-4000-8000-000000000003', name: '정산_검토표.xlsx', status: 'ready', pages: 4, createdAt: iso('2026-09-26T09:30:00'), secretReviewRequired: false,
       markdown: '# 정산_검토표\n\n‘대조’ 시트 F열: 차이 사유와 금액을 입력한다.\n\n‘요약’ 시트: 거래처별 합계를 확인한다.' },
-    { id: 'pv-d4', name: '9월_거래내역.xlsx', status: 'processing', createdAt: iso('2026-10-01T09:00:00'), secretReviewRequired: false, markdown: '' },
-    { id: 'pv-d5', name: '시스템_접속안내.docx', status: 'review-needed', createdAt: iso('2026-09-27T09:00:00'), secretReviewRequired: true,
+    { id: '00000000-0000-4000-8000-000000000004', name: '9월_거래내역.xlsx', status: 'processing', createdAt: iso('2026-10-01T09:00:00'), secretReviewRequired: false, markdown: '' },
+    { id: '00000000-0000-4000-8000-000000000005', name: '시스템_접속안내.docx', status: 'review-needed', createdAt: iso('2026-09-27T09:00:00'), secretReviewRequired: true,
       markdown: '회계 시스템 접속 안내 (합성 문서)\n\n임시 값: 예시-합성-비밀값-0000 을 입력한다.' },
-    { id: 'pv-d6', name: '깨진_파일.hwp', status: 'failed', createdAt: iso('2026-09-27T10:00:00'), secretReviewRequired: false,
+    { id: '00000000-0000-4000-8000-000000000006', name: '깨진_파일.hwp', status: 'failed', createdAt: iso('2026-09-27T10:00:00'), secretReviewRequired: false,
       error: '파일을 읽지 못했습니다. 다른 형식(HWPX·PDF)으로 저장한 뒤 다시 추가해 보세요.', markdown: '' },
   ];
   const confirmations: Confirmation[] = [
-    { id: 'pv-c1', question: '금액 차이의 허용 기준', assignee: '박지훈 (예시 인물)', answer: '', status: 'pending', updatedAt: iso('2026-09-27T10:00:00') },
-    { id: 'pv-c2', question: '최종 승인 기준', assignee: '박지훈 (예시 인물)', answer: '재무팀장 결재 후 확정한다. (예시)', status: 'answered', updatedAt: iso('2026-09-28T14:10:00') },
-    { id: 'pv-c3', question: '담당자 부재 시 대체 연락처', assignee: '', answer: '', status: 'pending', updatedAt: iso('2026-09-28T15:00:00') },
+    { id: '00000000-0000-4000-8000-000000000101', question: '금액 차이의 허용 기준', assignee: '박지훈 (예시 인물)', answer: '', status: 'pending', updatedAt: iso('2026-09-27T10:00:00') },
+    { id: '00000000-0000-4000-8000-000000000102', question: '최종 승인 기준', assignee: '박지훈 (예시 인물)', answer: '재무팀장 결재 후 확정한다. (예시)', status: 'answered', updatedAt: iso('2026-09-28T14:10:00') },
+    { id: '00000000-0000-4000-8000-000000000103', question: '담당자 부재 시 대체 연락처', assignee: '', answer: '', status: 'pending', updatedAt: iso('2026-09-28T15:00:00') },
   ];
   const scenarios: Scenario[] = [
-    { id: 'pv-s1', title: '자료 수집', condition: '월말 마감 직후 자료를 모을 때', content: '1. 회계 시스템에서 거래 내역을 내려받는다.\n2. 은행 입금 내역을 조회한다. (예시)', status: 'approved', approvedBy: '정하늘 (예시 인물)', approvedAt: iso('2026-09-28T09:00:00'), sourceRevision: 3 },
-    { id: 'pv-s2', title: '금액 대조', condition: '거래 내역과 입금 내역의 금액이 다를 때', content: '[예시 초안]\n거래일자를 먼저 확인하고 남는 차이는 사유 열에 기록한다.', status: 'draft', sourceRevision: 3 },
-    { id: 'pv-s3', title: '검토 요청', condition: '대조를 끝내고 승인을 요청할 때', content: '전자결재로 상신한다. (예시)', status: 'needs-review', sourceRevision: 2 },
-    { id: 'pv-s4', title: '결과 보관', condition: '승인을 받은 뒤', content: '승인된 검토표를 공유 폴더에 보관한다. (예시)', status: 'approved', approvedBy: '정하늘 (예시 인물)', approvedAt: iso('2026-09-28T09:10:00'), sourceRevision: 3 },
+    { id: '00000000-0000-4000-8000-000000000201', title: '자료 수집', condition: '월말 마감 직후 자료를 모을 때', content: '1. 회계 시스템에서 거래 내역을 내려받는다.\n2. 은행 입금 내역을 조회한다. (예시)', status: 'approved', approvedBy: '정하늘 (예시 인물)', approvedAt: iso('2026-09-28T09:00:00'), sourceRevision: 3 },
+    { id: '00000000-0000-4000-8000-000000000202', title: '금액 대조', condition: '거래 내역과 입금 내역의 금액이 다를 때', content: '[예시 초안]\n거래일자를 먼저 확인하고 남는 차이는 사유 열에 기록한다.', status: 'draft', sourceRevision: 3 },
+    { id: '00000000-0000-4000-8000-000000000203', title: '검토 요청', condition: '대조를 끝내고 승인을 요청할 때', content: '전자결재로 상신한다. (예시)', status: 'needs-review', sourceRevision: 2 },
+    { id: '00000000-0000-4000-8000-000000000204', title: '결과 보관', condition: '승인을 받은 뒤', content: '승인된 검토표를 공유 폴더에 보관한다. (예시)', status: 'approved', approvedBy: '정하늘 (예시 인물)', approvedAt: iso('2026-09-28T09:10:00'), sourceRevision: 3 },
   ];
-  const credentials: Credential[] = [{ id: 'pv-k1', system: '예시 회계 시스템', username: 'example-user', note: '합성 계정입니다. 실제 시스템과 무관합니다.', updatedAt: iso('2026-09-20T09:00:00') }];
+  const credentials: Credential[] = [{ id: '00000000-0000-4000-8000-000000000301', system: '예시 회계 시스템', username: 'example-user', note: '합성 계정입니다. 실제 시스템과 무관합니다.', updatedAt: iso('2026-09-20T09:00:00') }];
   return {
     detail: {
       work,
@@ -60,9 +86,19 @@ function seed(): { detail: WorkDetail; secrets: Record<string, string> } {
         { title: '결과 보관', description: '승인된 검토표와 증빙을 공유 폴더에 보관합니다.' },
       ],
       documents, confirmations, scenarios, credentials,
+      continuity: monthlyContinuity(documents[0]),
     },
-    secrets: { 'pv-k1': '예시-합성-비밀값' },
+    secrets: { '00000000-0000-4000-8000-000000000301': '예시-합성-비밀값' },
   };
+}
+
+function monthlyContinuity(document: Document): Continuity {
+  const date = (offset: number) => koreaToday(new Date(Date.now() + offset * 86400_000));
+  const evidence: Citation[] = [{ id: document.id + '-step', documentId: document.id, sourceType: 'document', sourceId: document.id, name: document.name, location: '4. 금액 대조', text: document.markdown.split('\n\n')[2] }];
+  const first: HandoverEntry = { id: crypto.randomUUID(), kind: 'first-task', title: '거래 내역과 은행 입금 내역 대조', content: '검토표의 대조 시트를 열고 거래처별 금액 차이를 확인합니다. 예시 일정이며 실제 업무 기한이 아닙니다.', assignee: '후임 담당자 (예시)', nextCheck: { precision: 'date', value: date(1), note: '합성 예시 · 실제 기한 아님' }, reviewStatus: 'pending', resolution: 'open', evidence, generatedBy: 'manual', updatedAt: nowIso() };
+  const issue: HandoverEntry = { id: crypto.randomUUID(), kind: 'issue', title: '금액 차이의 허용 기준 확인', content: '자료에 허용 기준이 없어 기존 담당자에게 확인해야 합니다. 검토 여부와 현안 해결 여부는 별개로 기록합니다.', assignee: '정하늘 (예시 인물)', nextCheck: { precision: 'date', value: date(2), note: '합성 예시 확인일' }, reviewStatus: 'pending', resolution: 'open', evidence: [], generatedBy: 'manual', updatedAt: nowIso() };
+  const milestoneId = crypto.randomUUID();
+  return { items: [first, issue], schedules: [{ id: crypto.randomUUID(), title: first.title, assignee: first.assignee, due: first.nextCheck, task: '검토표에 금액 차이와 차이 사유를 남깁니다.', requiredMaterials: '월말정산_절차.hwpx · 정산_검토표.xlsx', reviewStatus: 'pending', evidence, itemId: first.id, milestoneId, done: false, updatedAt: nowIso() }, { id: crypto.randomUUID(), title: '정산 허용 기준 회신 확인', assignee: issue.assignee, due: issue.nextCheck, task: '회신을 받고 근거 자료에 기준을 기록합니다.', requiredMaterials: '기존 담당자 확인 답변', reviewStatus: 'pending', evidence: [], itemId: issue.id, done: false, updatedAt: nowIso() }], milestones: [{ id: milestoneId, title: '정산 검토표 승인', assignee: '검토자 (예시)', target: { precision: 'date', value: date(5), note: '합성 예시 · 실제 승인일 아님' }, output: '승인된 정산 검토표', completionCriteria: '차이 사유를 확인하고 검토자의 승인을 기록함', dependsOn: [], status: 'pending', updatedAt: nowIso() }], reviews: [], receipts: [] };
 }
 
 function find(d: WorkDetail, query: string): Citation[] {
@@ -96,6 +132,14 @@ export function createPreviewApi(): WorkPackApi {
   const comparisons = new Map<string, { preview: PackageComparisonPreview; baseline: string; incoming: WorkDetail }>();
   const reports = new Map<string, HandoverDraft>();
   const folderPlans = new Map<string, FolderPlan>();
+  const continuityProposals = new Map<string, { workId: string; baseline: string; expires: number; proposal: ContinuityProposal }>();
+  const sourceState = (detail: WorkDetail) => new Map<string, string>([
+    ...detail.documents.map(x => [x.id, JSON.stringify([x.name, x.markdown, x.status, x.secretReviewRequired, x.category, x.versionLabel, x.applicableYear, x.editionStatus])] as const),
+    ...detail.confirmations.map(x => ['confirmation-' + x.id, JSON.stringify([x.question, x.answer, x.assignee, x.status])] as const),
+    ...detail.scenarios.map(x => ['scenario-' + x.id, JSON.stringify([x.title, x.condition, x.content, x.status])] as const),
+  ]);
+  const sourceVersions = new Map<string, Map<string, string>>([[first.detail.work.id, sourceState(first.detail)]]);
+  const officeReviewedFacts = new Map<string, string>();
   const secrets: Record<string, string> = { ...first.secrets };
   let settings: PublicSettings = {
     baseUrl: '', model: '', embeddingProvider: 'local', embeddingModel: 'Xenova/multilingual-e5-small',connectionMode:'api',apiProvider:'local',subscriptionProvider:'codex',allowExternalAi:false,
@@ -107,22 +151,28 @@ export function createPreviewApi(): WorkPackApi {
     return d;
   };
   const out = (id: string) => clone(get(id));
-  const touch = (d: WorkDetail) => { d.work.revision++;d.work.updatedAt = nowIso(); };
+  const touch = (d: WorkDetail) => {
+    const current = sourceState(d), previous = sourceVersions.get(d.work.id);
+    if (previous) for (const item of [...getContinuity(d).items, ...getContinuity(d).schedules]) if (item.evidence.some(citation => previous.get(citation.documentId) !== current.get(citation.documentId))) item.reviewStatus = 'needs-review';
+    if (d.officeHandover?.review.status === 'reviewed' && officeReviewedFacts.get(d.work.id) !== JSON.stringify(officeSnapshotData(d))) d.officeHandover.review.status = 'needs-review';
+    sourceVersions.set(d.work.id, current); d.work.revision++; d.work.updatedAt = nowIso();
+  };
   const operations = new Map<string, Operation>();
   const operation = async (id: string, kind: Operation['kind']) => { operations.set(id, { kind, status: 'running', completed: 0, total: 1, message: `${PV} 처리 동작 예시` }); await wait(500); if (operations.get(id)?.status === 'cancelled') throw new Error('작업을 취소했습니다.'); operations.set(id, { kind, status: 'done', completed: 1, total: 1 }); };
   const index = (d: WorkDetail) => { d.indexStatus = { state: 'ready', message: `${PV} 문서 검토 후 자동 색인 동작 예시 · 실제 모델은 실행하지 않았습니다.` }; };
   const folderList = (id: string) => { get(id);return folders.get(id) ?? []; };
   const source = (detail: WorkDetail, citation: Citation) => {
-    if (citation.sourceType === 'confirmation') {
-      const item = detail.confirmations.find(item => item.id === citation.sourceId);
-      return item ? { reviewed: item.status === 'reviewed', content: [item.question, item.answer, item.assignee, item.status] } : undefined;
+    const type = citation.sourceType ?? (citation.documentId.startsWith('confirmation-') ? 'confirmation' : citation.documentId.startsWith('scenario-') ? 'scenario' : 'document'), id = citation.sourceId ?? citation.documentId.replace(/^(?:confirmation|scenario)-/u, '');
+    if (type === 'confirmation') {
+      const item = detail.confirmations.find(item => item.id === id);
+      return item ? { reviewed: item.status === 'reviewed', content: ['confirmation', item.question, item.answer, item.assignee, item.status] } : undefined;
     }
-    if (citation.sourceType === 'scenario') {
-      const item = detail.scenarios.find(item => item.id === citation.sourceId);
+    if (type === 'scenario') {
+      const item = detail.scenarios.find(item => item.id === id);
       return item ? { reviewed: item.status === 'approved', content: [item.title, item.condition, item.content, item.status] } : undefined;
     }
     const item = detail.documents.find(item => item.id === citation.documentId);
-    return item ? { reviewed: item.status === 'ready' && !item.secretReviewRequired, content: [item.name, item.markdown, item.status, item.secretReviewRequired] } : undefined;
+    return item ? { reviewed: item.status === 'ready' && !item.secretReviewRequired, content: ['document', item.name, item.markdown, item.status, item.secretReviewRequired, item.parseInfo?.sourceSha256 ?? '', item.category ?? '', item.versionLabel ?? '', item.applicableYear ?? '', item.editionStatus ?? ''] } : undefined;
   };
   const fingerprint = async (value: unknown) => {
     const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(value)));
@@ -137,8 +187,39 @@ export function createPreviewApi(): WorkPackApi {
       ...detail.scenarios.map(item => ({ id: 'scenario-' + item.id, name: item.title, kind: 'scenario' as const, ready: item.status === 'approved', status: item.status === 'approved' ? '승인된 매뉴얼' : '미승인·재검토' })),
     ];
   };
-  const exportSnapshot = (id: string) => fingerprint(get(id));
+  const exportSnapshot = (id: string) => fingerprint(officeSnapshotData(get(id)));
   const assertExportFresh = async (id: string, expected: string) => { if (await exportSnapshot(id) !== expected) throw new Error('업무 자료가 변경되었습니다. 최신 자료로 다시 생성하세요.'); };
+
+  const continuitySave = (detail: WorkDetail, continuity: Continuity) => {
+    detail.continuity = validateContinuity(continuity, detail); touch(detail); works.set(detail.work.id, detail); return clone(detail);
+  };
+  const history = (continuity: Continuity, target: ReviewRecord['target'], targetId: string, actor: string, reason: string, before: unknown, after: unknown) => {
+    if (!actor.trim() || !reason.trim()) throw new Error('기록자와 변경 사유를 입력하세요.');
+    continuity.reviews.push({ id: crypto.randomUUID(), target, targetId, actor: actor.trim(), reason: reason.trim(), at: nowIso(), before: before === undefined ? '' : JSON.stringify(before), after: after === undefined ? '' : JSON.stringify(after) });
+  };
+  const evidenceFor = async (detail: WorkDetail, evidence: Citation[], previous: Citation[] = [], reviewStatus?: HandoverEntry['reviewStatus']) => Promise.all(evidence.map(async citation => {
+    const current = source(detail, citation), sourceFingerprint = current ? await fingerprint(current.content) : undefined;
+    const historical = previous.find(old => old.documentId === citation.documentId && old.text === citation.text && old.location === citation.location && old.sourceFingerprint === citation.sourceFingerprint);
+    const excerptExists = current?.content.some(text => typeof text === 'string' && text.includes(citation.text));
+    if (historical && reviewStatus === 'needs-review' && (!current?.reviewed || citation.sourceFingerprint && citation.sourceFingerprint !== sourceFingerprint || !excerptExists)) return clone(historical);
+    if (!current?.reviewed) throw new Error('검토 완료된 최신 출처만 연결할 수 있습니다.');
+    if (citation.sourceFingerprint && citation.sourceFingerprint !== sourceFingerprint) throw new Error('출처가 변경되었습니다. 최신 원문을 다시 확인하세요.');
+    if (!citation.text.trim() || !excerptExists) throw new Error('원문에 없는 출처 문구를 연결할 수 없습니다.');
+    return { ...citation, sourceFingerprint };
+  }));
+
+  const officeReport = (id: string, draft: HandoverDraft): HandoverDraft => {
+    if (draft.templateId !== 'office-v1') return draft;
+    const status = getOfficeHandover(get(id)).review.status, line = '문서 검토 상태: ' + (status === 'reviewed' ? '검토 완료' : status === 'needs-review' ? '재검토 필요 초안' : '검토 전 초안'); let found = false;
+    const markdown = draft.markdown.replace(/^문서 검토 상태:.*$/gmu, () => { if (found) return ''; found = true; return line; });
+    return { ...draft, markdown: found ? markdown : markdown + '\n\n' + line + '\n' };
+  };
+  const revokeBodyReview = async (id: string, draft: HandoverDraft) => {
+    const detail = get(id), office = detail.officeHandover;
+    if (draft.templateId === 'office-v1' && office?.review.status === 'reviewed' && office.review.documentFingerprint !== await fingerprint(officeDocumentContent(draft))) {
+      office.review.status = 'needs-review'; office.history.push({ id: crypto.randomUUID(), actor: '시스템 · 문서 편집 감지', at: nowIso(), reason: '검토한 문서 본문이 변경되어 다시 검토해야 합니다.', before: JSON.stringify(validateOfficeForm(office)), after: JSON.stringify(validateOfficeForm(office)), reviewStatus: 'needs-review' }); touch(detail);
+    }
+  };
 
 
   return {
@@ -183,7 +264,11 @@ export function createPreviewApi(): WorkPackApi {
     async deleteWork(id, expectedTitle) { await wait(); const d = get(id); if (expectedTitle !== d.work.title) throw new Error('삭제할 업무 이름을 정확히 입력하세요.'); if (operations.get(id)?.status === 'running') throw new Error('진행 중인 작업을 마친 뒤 삭제하세요.'); works.delete(id); operations.delete(id);questions.delete(id);folders.delete(id);reports.delete(id);folderPlans.delete(id);for (const [token, comparison] of comparisons) if (comparison.preview.targetId === id) comparisons.delete(token); },
     async duplicateWork(id) { await wait(); const d = out(id); d.work.id = nid('pv-work'); d.work.title += ' (복사본)'; d.work.revision = 1; touch(d); works.set(d.work.id, d);questions.set(d.work.id, clone(questions.get(id) ?? [])); return clone(d); },
     async getWork(id) { await wait(100); return out(id); },
-    async loadSampleWork() { await wait(); const s = seed().detail; s.work.id = nid('pv-work'); works.set(s.work.id, s); return clone(s); },
+    async loadSampleWork() { await wait(); const s = seed().detail; s.work.id = nid('pv-work'); works.set(s.work.id, s); sourceVersions.set(s.work.id, sourceState(s)); return clone(s); },
+    async loadContinuitySample() {
+      await wait(); const work: Work = { id: crypto.randomUUID(), title: '원격협진 운영 (예시)', owner: '인계 담당자 (예시)', purpose: '합성 자료로 원격협진 인수인계 흐름을 체험합니다.', cycle: '상시', revision: 1, updatedAt: nowIso() };
+      const detail = makeContinuitySample(work, () => crypto.randomUUID()); works.set(work.id, detail); sourceVersions.set(work.id, sourceState(detail)); return clone(detail);
+    },
     async addDocuments(id) {
       await operation(id, 'documents');
       const d = get(id);
@@ -243,6 +328,103 @@ export function createPreviewApi(): WorkPackApi {
       }
       return records;
     },
+    async saveContinuityItem(id, input) {
+      await wait(); const detail = out(id), c = getContinuity(detail), prior = input.id ? c.items.find(x => x.id === input.id) : undefined;
+      if (input.id && !prior) throw new Error('인수인계 항목을 찾을 수 없습니다.');
+      const entry: HandoverEntry = { id: prior?.id ?? crypto.randomUUID(), kind: input.kind, title: input.title, content: input.content, assignee: input.assignee, nextCheck: input.nextCheck, reviewStatus: input.reviewStatus, resolution: input.resolution, evidence: await evidenceFor(detail, input.evidence, prior?.evidence, input.reviewStatus), generatedBy: prior?.generatedBy ?? 'manual', updatedAt: nowIso() };
+      history(c, 'item', entry.id, input.actor, input.reason, prior, entry); c.items = prior ? c.items.map(x => x.id === entry.id ? entry : x) : [...c.items, entry]; return continuitySave(detail, c);
+    },
+    async saveSchedule(id, input) {
+      await wait(); const detail = out(id), c = getContinuity(detail), prior = input.id ? c.schedules.find(x => x.id === input.id) : undefined;
+      if (input.id && !prior) throw new Error('일정을 찾을 수 없습니다.');
+      const { actor, reason, ...fields } = input;
+      const entry = { ...fields, id: prior?.id ?? crypto.randomUUID(), evidence: await evidenceFor(detail, input.evidence, prior?.evidence, input.reviewStatus), updatedAt: nowIso(), ...(input.done ? { completedBy: input.completedBy, completedAt: nowIso() } : { completedBy: undefined }) };
+      history(c, 'schedule', entry.id, actor, reason, prior, entry); c.schedules = prior ? c.schedules.map(x => x.id === entry.id ? entry : x) : [...c.schedules, entry]; return continuitySave(detail, c);
+    },
+    async saveMilestone(id, input) {
+      await wait(); const detail = out(id), c = getContinuity(detail), prior = input.id ? c.milestones.find(x => x.id === input.id) : undefined;
+      if (input.id && !prior) throw new Error('마일스톤을 찾을 수 없습니다.');
+      const { actor, reason, ...fields } = input;
+      const entry = { ...fields, id: prior?.id ?? crypto.randomUUID(), updatedAt: nowIso(), ...(input.status === 'done' ? { confirmedBy: input.confirmedBy, confirmedAt: nowIso() } : { confirmedBy: undefined }) };
+      history(c, 'milestone', entry.id, actor, reason, prior, entry); c.milestones = prior ? c.milestones.map(x => x.id === entry.id ? entry : x) : [...c.milestones, entry]; return continuitySave(detail, c);
+    },
+    async saveReceipt(id, input) {
+      await wait(); if (input.kind === 'exported') throw new Error('내보냄 기록은 실제 묶음 저장 후에만 생성합니다.');
+      const detail = out(id), c = getContinuity(detail);
+      if (input.kind === 'received' && c.items.some(x => x.kind === 'issue' && x.resolution === 'open' && !input.acknowledgedIssueIds.includes(x.id))) throw new Error('모든 미결 현안을 인지했는지 확인하세요.');
+      c.receipts.push({ ...input, id: crypto.randomUUID(), at: nowIso(), snapshot: await fingerprint(detail) }); return continuitySave(detail, c);
+    },
+    async deleteContinuityEntry(id, target, entryId, actor, reason) {
+      await wait(); const detail = out(id), c = getContinuity(detail), entries = target === 'item' ? c.items : target === 'schedule' ? c.schedules : c.milestones, prior = entries.find(x => x.id === entryId);
+      if (!prior) throw new Error('삭제할 항목을 찾을 수 없습니다.'); history(c, target, entryId, actor, reason, prior, undefined);
+      if (target === 'item') { c.items = c.items.filter(x => x.id !== entryId); for (const item of c.schedules) if (item.itemId === entryId) { delete item.itemId; item.reviewStatus = 'needs-review'; } }
+      if (target === 'schedule') c.schedules = c.schedules.filter(x => x.id !== entryId);
+      if (target === 'milestone') { c.milestones = c.milestones.filter(x => x.id !== entryId); for (const item of c.milestones) item.dependsOn = item.dependsOn.filter(x => x !== entryId); for (const item of c.schedules) if (item.milestoneId === entryId) { delete item.milestoneId; item.reviewStatus = 'needs-review'; } }
+      return continuitySave(detail, c);
+    },
+    async previewContinuity(id, sourceIds) {
+      const baseline = snapshot(id); await operation(id, 'documents'); if (snapshot(id) !== baseline) throw new Error('작성 중 업무가 변경되었습니다. 다시 비교하세요.');
+      const detail = get(id), available = exportSources(id), c = getContinuity(detail);
+      if (!sourceIds.length || new Set(sourceIds).size !== sourceIds.length || sourceIds.some(sourceId => !available.some(x => x.id === sourceId && x.ready))) throw new Error('검토 완료된 근거 자료를 선택하세요.');
+      const items: HandoverEntry[] = [], schedules: ScheduleItem[] = [];
+      for (const sourceId of sourceIds) {
+        const info = available.find(x => x.id === sourceId)!;
+        const original = info.kind === 'document' ? detail.documents.find(x => x.id === sourceId)!.markdown : info.kind === 'confirmation' ? detail.confirmations.find(x => 'confirmation-' + x.id === sourceId)!.answer : detail.scenarios.find(x => 'scenario-' + x.id === sourceId)!.content;
+        const excerpt = original.split(/\n{2,}/u).find(line => line.trim() && !line.startsWith('#')) ?? original;
+        const citation: Citation = { id: crypto.randomUUID(), documentId: sourceId, sourceType: info.kind, sourceId: sourceId.replace(/^(?:confirmation|scenario)-/u, ''), name: info.name, location: info.kind === 'document' ? '추출 본문' : '담당자 확인·승인 내용', text: excerpt };
+        const evidence = await evidenceFor(detail, [citation]), title = info.name + ' 처리 절차';
+        items.push({ id: c.items.find(x => x.title === title)?.id ?? crypto.randomUUID(), kind: 'procedure', title, content: excerpt, assignee: '', nextCheck: { ...EMPTY_DUE, note: '예시 검토안 · 기한은 담당자 확인 필요' }, reviewStatus: 'pending', resolution: 'open', evidence, generatedBy: 'manual', updatedAt: nowIso() });
+        const scheduleTitle = info.name + ' 업무 확인';
+        schedules.push({ id: c.schedules.find(x => x.title === scheduleTitle)?.id ?? crypto.randomUUID(), title: scheduleTitle, assignee: '', due: { ...EMPTY_DUE, note: '원문에서 확정 기한을 추정하지 않았습니다.' }, task: '원문과 담당자를 확인하고 수행할 일을 정리하세요.', requiredMaterials: info.name, reviewStatus: 'pending', evidence, done: false, updatedAt: nowIso() });
+      }
+      const proposal: ContinuityProposal = { token: crypto.randomUUID(), items, schedules, warnings: [`${PV} 원문에서 발췌한 고정 예시입니다. 실제 AI를 실행하지 않았으며 기한·담당자를 확정하지 않았습니다.`] };
+      continuityProposals.set(proposal.token, { workId: id, baseline, expires: Date.now() + 15 * 60_000, proposal }); return clone(proposal);
+    },
+    async applyContinuity(id, token, selectedKeys) {
+      await wait(); const pending = continuityProposals.get(token), detail = out(id), c = getContinuity(detail);
+      if (!pending || pending.workId !== id || pending.expires < Date.now()) throw new Error('검토안이 만료되었습니다. 다시 생성하세요.');
+      if (snapshot(id) !== pending.baseline) throw new Error('생성 이후 업무가 변경되었습니다. 기존 편집을 보존하고 다시 비교하세요.');
+      const available = new Set([...pending.proposal.items.map(x => 'item:' + x.id), ...pending.proposal.schedules.map(x => 'schedule:' + x.id)]);
+      if (!selectedKeys.length || new Set(selectedKeys).size !== selectedKeys.length || selectedKeys.some(key => !available.has(key))) throw new Error('제안된 변경 중 반영할 항목을 선택하세요.');
+      for (const item of pending.proposal.items.filter(x => selectedKeys.includes('item:' + x.id))) {
+        const prior = c.items.find(x => x.id === item.id), value = { ...item, resolution: prior?.resolution ?? item.resolution }; history(c, 'item', item.id, '예시 검토안 선택 반영', '원문과 비교할 검토 전 초안', prior, value); c.items = prior ? c.items.map(x => x.id === item.id ? value : x) : [...c.items, value];
+      }
+      for (const item of pending.proposal.schedules.filter(x => selectedKeys.includes('schedule:' + x.id))) {
+        const prior = c.schedules.find(x => x.id === item.id), value = { ...item, ...(prior?.done ? { done: true, completedBy: prior.completedBy, completedAt: prior.completedAt } : {}), ...(prior?.itemId ? { itemId: prior.itemId } : {}), ...(prior?.milestoneId ? { milestoneId: prior.milestoneId } : {}) }; history(c, 'schedule', item.id, '예시 검토안 선택 반영', '원문과 비교할 검토 전 일정', prior, value); c.schedules = prior ? c.schedules.map(x => x.id === item.id ? value : x) : [...c.schedules, value];
+      }
+      const result = continuitySave(detail, c); continuityProposals.delete(token); return result;
+    },
+    async dismissContinuity(token) { continuityProposals.delete(token); },
+    async saveOfficeHandover(id, input) {
+      await wait();
+      if (!input.actor.trim() || !input.reason.trim()) throw new Error('기록자와 변경·검토 사유를 입력하세요.');
+      const detail = out(id), previous = getOfficeHandover(detail), form = validateOfficeForm(input), now = nowIso();
+      for (const citation of form.progressEvidence) {
+        const doc = detail.documents.find(doc => doc.id === citation.documentId), answer = detail.confirmations.find(answer => 'confirmation-' + answer.id === citation.documentId);
+        if (doc ? doc.category !== 'record' || doc.status !== 'ready' || doc.secretReviewRequired || !doc.markdown.includes(citation.text) : !answer || answer.status !== 'reviewed' || !answer.answer.includes(citation.text)) throw new Error('현황 근거는 검토 완료된 수행 기록 또는 담당자 답변을 선택하세요.');
+      }
+      const office: OfficeHandover = { ...form, revision: previous.revision + 1, updatedAt: now, review: { status: 'draft', reviewer: '', at: '', fingerprint: '' }, history: clone(previous.history) };
+      detail.officeHandover = office;
+      if (input.reviewStatus === 'reviewed') {
+        if ([form.organization, form.department, form.handoverDate, form.sender, form.receiver].some(value => !value.trim())) throw new Error('기관·부서·인계 기준일·인계자·인수자를 먼저 확인하세요.');
+        if ([...getContinuity(detail).items, ...getContinuity(detail).schedules].some(item => item.reviewStatus !== 'reviewed')) throw new Error('검토 전·재검토 항목과 일정을 먼저 확인하세요. 미결의 해결 여부는 별도입니다.');
+        const report = reports.get(id);
+        if (!report || report.templateId !== 'office-v1' || report.snapshot !== await exportSnapshot(id) || await fingerprint(officeSnapshotData(detail)) !== await fingerprint(officeSnapshotData(get(id)))) throw new Error('기본정보를 저장한 뒤 최신 문서 초안을 생성·저장하고 미리보기를 확인하세요.');
+        office.review = { status: 'reviewed', reviewer: input.actor.trim(), at: now, fingerprint: await fingerprint(officeSnapshotData(detail)), documentFingerprint: await fingerprint(officeDocumentContent(report)) };
+      }
+      office.history.push({ id: crypto.randomUUID(), actor: input.actor.trim(), at: now, reason: input.reason.trim(), before: JSON.stringify(validateOfficeForm(previous)), after: JSON.stringify(form), reviewStatus: input.reviewStatus });
+      detail.officeHandover = validateOfficeHandover(office, detail);
+      if (office.review.status === 'reviewed') officeReviewedFacts.set(id, JSON.stringify(officeSnapshotData(detail)));
+      touch(detail); works.set(id, detail); return clone(detail);
+    },
+    async saveDocumentClassification(id, documentId, category, versionLabel, metadata) {
+      await wait(); const detail = get(id), document = detail.documents.find(x => x.id === documentId); if (!document) throw new Error('문서를 찾지 못했습니다.');
+      if (!['official', 'procedure', 'record', 'memo', 'other'].includes(category)) throw new Error('자료 구분을 선택하세요.');
+      document.category = category; document.versionLabel = versionLabel.trim();
+      if (metadata) { document.applicableYear = metadata.applicableYear; document.editionStatus = metadata.editionStatus; }
+      touch(detail); return out(id);
+    },
+    async exportHandoverPackage(id) { get(id); await operation(id, 'export'); return { path: '(미리보기: 실제 인계 묶음을 저장하지 않았습니다)', warnings: [`${PV} 실제 ZIP·HWPX·암호화 묶음을 만들지 않았으며 내보냄·인수 완료 기록을 생성하지 않았습니다.`] }; },
     async saveHandoverItem(id, input) {
       await wait();const detail = get(id), checklist = getHandoverChecklist(detail), previous = input.id ? checklist.items.find(item => item.id === input.id) : undefined;
       if (input.id && !previous) throw new Error('점검 항목을 찾을 수 없습니다.');
@@ -357,16 +539,19 @@ export function createPreviewApi(): WorkPackApi {
     async revealCredential(_id, credentialId) { await wait(200); return secrets[credentialId] ?? ''; },
     async getExportWorkspace(id) {
       await wait(100);
-      const snapshot = await exportSnapshot(id), report = reports.get(id) ?? null, plan = folderPlans.get(id) ?? null;
+      const snapshot = await exportSnapshot(id), stored = reports.get(id), report = stored ? officeReport(id, stored) : null, plan = folderPlans.get(id) ?? null;
       return clone({ snapshot, aiReady: false, sources: exportSources(id), report, folders: plan, reportStale: !!report && report.snapshot !== snapshot, foldersStale: !!plan && plan.snapshot !== snapshot });
     },
     async generateHandoverDraft(id, options) {
+      const baseline = await exportSnapshot(id);
       await operation(id, 'export');
       const detail = get(id), sources = exportSources(id).filter(source => source.ready && options.sourceIds.includes(source.id));
-      const draft: HandoverDraft = { snapshot: await exportSnapshot(id), createdAt: nowIso(), updatedAt: nowIso(), mode: 'template', sourceIds: sources.map(source => source.id), warnings: [`${PV} 실제 AI 작성·HWPX 검증은 하지 않았습니다.`], markdown: `# ${detail.work.title} 인수인계서\n\n${PV}\n\n## 목차\n1. 업무 개요\n2. 수행 절차\n3. 확인 필요 사항\n4. 자료·출처\n\n## 업무 개요\n${detail.work.purpose || '확인 필요'}\n\n담당: ${detail.work.owner || '확인 필요'}\n주기: ${detail.work.cycle || '확인 필요'}\n\n## 수행 절차\n${detail.steps.map((step, index) => `${index + 1}. ${step.title}: ${step.description}`).join('\n') || '확인 필요'}\n\n## 확인 필요 사항\n${detail.confirmations.filter(item => item.status !== 'reviewed').map(item => '- ' + item.question).join('\n') || '- 담당자의 최종 검토가 필요합니다.'}\n\n## 자료·출처\n${sources.map((source, index) => `[${index + 1}] ${source.name} · 검토된 예시 자료`).join('\n') || '선택한 근거 없음'}` };
+      if (baseline !== await exportSnapshot(id)) throw new Error('초안 작성 중 업무가 변경되었습니다. 기존 본문을 보존했습니다.');
+      const now = nowIso(), draft: HandoverDraft = { templateId: 'office-v1', snapshot: baseline, createdAt: now, updatedAt: now, mode: 'template', sourceIds: sources.map(source => source.id), warnings: [`${PV} 실제 AI 작성·HWPX 검증은 하지 않았습니다.`, '범용 사무인수인계서이며 특정 기관의 지정 서식은 아닙니다.'], markdown: previewOfficeMarkdown(detail, sources, now) };
+      await revokeBodyReview(id, draft);
       reports.set(id, clone(draft)); return clone(draft);
     },
-    async saveHandoverDraft(id, draft) { await wait(); await assertExportFresh(id, draft.snapshot); const next = { ...clone(draft), updatedAt: nowIso() }; reports.set(id, next); return clone(next); },
+    async saveHandoverDraft(id, draft) { await wait(); const prior = reports.get(id); if (!prior) throw new Error('초안을 먼저 만드세요.'); await assertExportFresh(id, draft.snapshot); const next = { ...prior, markdown: draft.markdown, updatedAt: nowIso() }; await revokeBodyReview(id, next); const controlled = officeReport(id, next); reports.set(id, controlled); return clone(controlled); },
     async exportHandoverDocument(id) { const report = reports.get(id); if (!report) throw new Error('초안을 먼저 만드세요.'); await assertExportFresh(id, report.snapshot); await operation(id, 'export'); return { path: '(미리보기: 실제 HWPX를 저장하지 않았습니다)', warnings: [`${PV} 실제 문서 생성·검증은 하지 않았습니다.`] }; },
     async generateFolderPlan(id) {
       await operation(id, 'export'); const detail = get(id);

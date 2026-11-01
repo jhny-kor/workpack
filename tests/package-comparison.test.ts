@@ -3,11 +3,13 @@ import {mkdtempSync,readFileSync,readdirSync,rmSync,writeFileSync} from 'node:fs
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {afterEach,describe,expect,it,vi} from 'vitest';
+import type {Continuity} from '../src/shared/continuity';
+import {EMPTY_DUE} from '../src/shared/continuity';
 import type {QuestionRecord,WorkDetail} from '../src/shared/contracts';
 import {Store,DEFAULT_SETTINGS} from '../src/main/storage/store';
 import {PackageComparisons} from '../src/main/workpack/comparison';
 import {Service} from '../src/main/service';
-import {conversationAncestors} from '../src/main/questions';
+import {conversationAncestors,sourceFingerprint} from '../src/main/questions';
 import {exportWork,importWork} from '../src/main/workpack/transfer';
 import {readWorkpack,writeWorkpack} from '../src/main/workpack/container';
 vi.mock('node:fs',async original=>{const actual=await original<typeof import('node:fs')>();return {...actual,rmSync:vi.fn(actual.rmSync)};});
@@ -26,6 +28,12 @@ async function fixture(){
   return {source,target,detail,doc,received,manager,publish};
 }
 function question(docId:string,chunkId:string,text='정산 절차'):QuestionRecord{return {id:randomUUID(),conversationId:randomUUID(),question:text,createdAt:new Date().toISOString(),answer:{text:'합성 답변 [1]',citations:[{id:chunkId,documentId:docId,name:'절차.txt',location:'본문',text:'초기 정산 절차',sourceType:'document',sourceId:docId,sourceFingerprint:'a'.repeat(64)}],gaps:[],mode:'ai'}};}
+function continuityFor(detail:WorkDetail,documentId:string,chunkId:string,title='인계 내용'):Continuity {
+  const at=new Date().toISOString(),itemId=randomUUID(),milestoneId=randomUUID(),doc=detail.documents.find(d=>d.id===documentId)!;
+  const entry={id:itemId,kind:'issue' as const,title,content:'회신을 확인하고 원문에 기록합니다.',assignee:'인수 담당',nextCheck:{...EMPTY_DUE},reviewStatus:'reviewed' as const,resolution:'open' as const,evidence:[{id:chunkId,documentId,sourceId:documentId,sourceType:'document' as const,name:doc.name,location:'본문',text:doc.markdown,sourceFingerprint:sourceFingerprint(detail,documentId)}],generatedBy:'manual' as const,updatedAt:at};
+  return {items:[entry],schedules:[{id:randomUUID(),title:'회신 확인',assignee:'인수 담당',due:{...EMPTY_DUE},task:'회신 요청',requiredMaterials:doc.name,reviewStatus:'reviewed',evidence:structuredClone(entry.evidence),itemId,milestoneId,done:false,updatedAt:at}],milestones:[{id:milestoneId,title:'기준 확정',assignee:'기관 담당',target:{...EMPTY_DUE},output:'회신',completionCriteria:'기관 회신 확인',dependsOn:[],status:'pending',updatedAt:at}],reviews:[{id:randomUUID(),target:'item',targetId:itemId,actor:'원 검토자',at,reason:'원문 검토',before:'',after:JSON.stringify(entry)}],receipts:[{id:randomUUID(),kind:'delivered',actor:'전달 담당',at,snapshot:'a'.repeat(64),notes:'전달 기록',readDocuments:false,accessStatus:'pending',acknowledgedIssueIds:[]}]};
+}
+
 afterEach(()=>{vi.mocked(rmSync).mockReset();vi.restoreAllMocks();for(const manager of comparisons.splice(0))manager.dispose();for(const store of stores.splice(0))store.close();for(const root of roots.splice(0))rmSync(root,{recursive:true,force:true});});
 
 describe('업무 패키지 버전 비교와 선택 반영',()=>{
@@ -114,6 +122,32 @@ describe('업무 패키지 버전 비교와 선택 반영',()=>{
   });
   it('인수인계 점검표를 비교·선택 반영하고 호환 버전을 0.4.0으로 기록한다',async()=>{
     const f=await fixture(),source=f.source.getWork(f.detail.work.id);source.handover={items:[{id:randomUUID(),title:'접속 확인',role:'receiver',assignee:'수신자',note:'확인 완료',done:true,updatedAt:new Date().toISOString(),checkedAt:new Date().toISOString(),checkedBy:'수신자'}]};f.source.saveWork(source,false);const file=await f.publish(),files=await readWorkpack(file,password);expect(JSON.parse(Buffer.from(files['manifest.json']).toString()).minReaderVersion).toBe('0.4.0');const preview=await f.manager.preview(f.received.work.id,password,file),change=preview.changes.find(c=>c.category==='handover')!;expect(f.manager.apply(f.received.work.id,preview.token,[change.key]).handover).toEqual(source.handover);
+  });
+  it('인수인계 그래프 출처를 기존 문서·청크에 연결하고 검토·인수 이력을 합쳐 보존한다',async()=>{
+    const f=await fixture(),source=f.source.getWork(f.detail.work.id);source.continuity=continuityFor(source,f.doc.id,f.doc.chunkId);f.source.saveWork(source,false);
+    const firstFile=await f.publish(),first=await f.manager.preview(f.received.work.id,password,firstFile),change=first.changes.find(c=>c.category==='continuity')!;
+    expect(change.kind).toBe('add');const merged=f.manager.apply(f.received.work.id,first.token,[change.key]),evidence=merged.continuity!.items[0].evidence[0];
+    expect(evidence.documentId).toBe(f.doc.id);expect(evidence.sourceId).toBe(f.doc.id);expect(f.target.chunks(merged.work.id).some(c=>c.id===evidence.id)).toBe(true);
+    const repeated=await f.manager.preview(merged.work.id,password,firstFile);expect(repeated.changes.filter(c=>c.category==='continuity')).toEqual([]);f.manager.dismiss(repeated.token);
+    const localReview={...merged.continuity!.reviews[0],id:randomUUID(),actor:'로컬 검토자',reason:'현지 확인'},localReceipt={...merged.continuity!.receipts[0],id:randomUUID(),actor:'현지 인수자',kind:'received' as const,readDocuments:true,acknowledgedIssueIds:[merged.continuity!.items[0].id]};merged.continuity!.reviews.push(localReview);merged.continuity!.receipts.push(localReceipt);f.target.saveWork(merged,false);
+    source.continuity!.items[0].content='추가 회신 확인';f.source.saveWork(source,false);const next=await f.manager.preview(merged.work.id,password,await f.publish()),updated=f.manager.apply(merged.work.id,next.token,['continuity']);
+    expect(updated.continuity!.items[0].content).toBe('추가 회신 확인');expect(updated.continuity!.reviews).toContainEqual(localReview);expect(updated.continuity!.reviews).toContainEqual(source.continuity!.reviews[0]);expect(updated.continuity!.receipts).toContainEqual(localReceipt);expect(updated.continuity!.receipts).toContainEqual(source.continuity!.receipts[0]);
+  });
+  it('연결된 새 문서를 선택하지 않은 인수인계 반영은 거부하며 자료를 함께 선택하면 출처를 다시 연결한다',async()=>{
+    const f=await fixture(),source=f.source.getWork(f.detail.work.id),added=addDocument(f.source,source,'새 기준.txt','기관의 새 회신');source.continuity=continuityFor(source,added.id,added.chunkId);f.source.saveWork(source,false);
+    const preview=await f.manager.preview(f.received.work.id,password,await f.publish()),change=preview.changes.find(c=>c.category==='documents'&&c.kind==='add')!,before=f.target.getWork(f.received.work.id);
+    expect(()=>f.manager.apply(before.work.id,preview.token,['continuity'])).toThrow('출처');expect(f.target.getWork(before.work.id)).toEqual(before);
+    const merged=f.manager.apply(before.work.id,preview.token,['continuity',change.key]),document=merged.documents.find(d=>d.originId===added.id)!,entry=merged.continuity!.items[0];
+    expect(entry.evidence[0].documentId).toBe(document.id);expect(entry.evidence[0].sourceId).toBe(document.id);expect(entry.reviewStatus).toBe('needs-review');expect(merged.continuity!.schedules[0].itemId).toBe(entry.id);expect(merged.continuity!.schedules[0].milestoneId).toBe(merged.continuity!.milestones[0].id);expect(entry.resolution).toBe('open');
+  });
+  it('구형 패키지의 인수인계 그래프 삭제는 명시적으로 비교하고 선택해도 과거 검토·인수 기록은 보존한다',async()=>{
+    const f=await fixture(),local=f.target.getWork(f.received.work.id),chunk=f.target.chunks(local.work.id).find(c=>c.documentId===f.doc.id)!;local.continuity=continuityFor(local,f.doc.id,chunk.id);f.target.saveWork(local,false);
+    const preview=await f.manager.preview(local.work.id,password,await f.publish()),change=preview.changes.find(c=>c.category==='continuity')!;expect(change.kind).toBe('remove');expect(change.before).toContain('인계 내용');expect(change.after).toBeUndefined();
+    const merged=f.manager.apply(local.work.id,preview.token,['continuity']);expect(merged.continuity!.items).toEqual([]);expect(merged.continuity!.schedules).toEqual([]);expect(merged.continuity!.milestones).toEqual([]);expect(merged.continuity!.reviews).toEqual(expect.arrayContaining(local.continuity!.reviews));expect(merged.continuity!.reviews).toHaveLength(local.continuity!.reviews.length+3);expect(merged.continuity!.receipts).toEqual(local.continuity!.receipts);
+  });
+  it('수정 이력이 없던 구형 현안도 명시적 제거 이력을 남겨 인수 확인 기록의 참조를 보존한다',async()=>{
+    const f=await fixture(),local=f.target.getWork(f.received.work.id),chunk=f.target.chunks(local.work.id).find(c=>c.documentId===f.doc.id)!;local.continuity=continuityFor(local,f.doc.id,chunk.id);local.continuity.reviews=[];const receipt=local.continuity.receipts[0];receipt.kind='received';receipt.readDocuments=true;receipt.acknowledgedIssueIds=[local.continuity.items[0].id];f.target.saveWork(local,false);
+    const preview=await f.manager.preview(local.work.id,password,await f.publish()),merged=f.manager.apply(local.work.id,preview.token,['continuity']);expect(merged.continuity!.items).toEqual([]);expect(merged.continuity!.receipts).toEqual([receipt]);expect(merged.continuity!.reviews.some(r=>r.targetId===receipt.acknowledgedIssueIds[0]&&r.after===''&&JSON.parse(r.before).kind==='issue')).toBe(true);
   });
   it('중복 원본 식별자와 순환 대화 메타데이터는 암호 인증 후에도 거부한다',async()=>{
     const f=await fixture(),a=question(f.doc.id,f.doc.chunkId,'질문 A'),b={...question(f.doc.id,f.doc.chunkId,'질문 B'),conversationId:a.conversationId,parentId:a.id};a.parentId=b.id;f.source.putQuestion(f.detail.work.id,a);f.source.putQuestion(f.detail.work.id,b);const file=await f.publish();await expect(f.manager.preview(f.received.work.id,password,file)).rejects.toThrow('순환');
