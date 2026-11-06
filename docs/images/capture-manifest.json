@@ -1,0 +1,105 @@
+{
+  "version": "0.6.0",
+  "capturedAt": "2026-11-06T15:40:55.696Z",
+  "platform": "darwin",
+  "nativeElectron": true,
+  "browserPath": "Native Electron via Playwright (Browser plugin not available)",
+  "isolatedSyntheticProfile": true,
+  "mockKeychain": true,
+  "externalAiCalled": false,
+  "viewport": {
+    "width": 1440,
+    "height": 1040
+  },
+  "errors": [],
+  "consoleMessages": [],
+  "exportedFiles": [
+    {
+      "format": "hwpx",
+      "bytes": 174205,
+      "sha256": "fc8159f76a4a75ea14dc7b188d425a84ec7c88e6e86d4b11e3ca83817f5be927"
+    },
+    {
+      "format": "zip",
+      "bytes": 3192,
+      "sha256": "56d10dc49007e06a3f3cb00657ffc4a6f2ff0fe1a4aaa743e3e6e18ab1a75342"
+    }
+  ],
+  "captures": [
+    {
+      "file": "workpack-runtime-0.6.png",
+      "description": "첫 실행 구성요소 확인",
+      "sha256": "7ce618d327fcfeb1f39e279f9ff165cf2dfa55ee9bc1b02c022575c30e381857"
+    },
+    {
+      "file": "workpack-onboarding-0.6.png",
+      "description": "첫 실행 AI 연결 설정 · 키와 주소 미입력",
+      "sha256": "875134a4374fa8425eae59ed584761eef50f42252da6af61295ecb1cc8c715a0"
+    },
+    {
+      "file": "workpack-home-0.6.png",
+      "description": "인계자 업무 홈 · 예시 자료의 검토·미결·첫 주 일정",
+      "sha256": "7278a6af65c50fc9dd39cf0b9b70bf1edff948fb9a188656c6ff2e1f2d7ad983"
+    },
+    {
+      "file": "workpack-documents-0.6.png",
+      "description": "등록된 합성 문서와 추출 내용 검토",
+      "sha256": "1bf9051ffff9b29756cc6dafe80cd5c00709315b669ce1ef07302aa6aafadfaf"
+    },
+    {
+      "file": "workpack-handover-0.6.png",
+      "description": "내용 검토 · 미결과 원문 근거",
+      "sha256": "ead00477aa73e3f285b472bb9e6cdee1c27f2193a23531d881f62aa3bc444873"
+    },
+    {
+      "file": "workpack-calendar-0.6.png",
+      "description": "같은 일정의 월간 보기와 날짜 확인 필요 항목",
+      "sha256": "dc619b835e892d4b6df11519936541952fdc7c186b3ba7aab46e3f66a18866dc"
+    },
+    {
+      "file": "workpack-milestones-0.6.png",
+      "description": "단계별 산출물과 완료 조건",
+      "sha256": "da94fffe7030acb43b30e9a9847ba0460a4c4e63ff6c1374a4d57d58002678e5"
+    },
+    {
+      "file": "workpack-office-form-0.6.png",
+      "description": "HWPX 기본정보·현황 입력 · 미정 날짜 보존",
+      "sha256": "a5e7652c402f32975e77b69c92d1097b96f64ec61a7433c067e57c69a2c0a372"
+    },
+    {
+      "file": "workpack-office-0.6.png",
+      "description": "현재 디자인의 HWPX 내용 표 미리보기",
+      "sha256": "479a1ad5f52f592fc491bad7bf9fb5f6f6920c1de98907d2c0022ff2317cb456"
+    },
+    {
+      "file": "workpack-transfer-0.6.png",
+      "description": "암호화 인계 묶음 내보내기와 가져오기",
+      "sha256": "8c71323fd337629120f69f5f1d38f41ee10035942a3fddda28e162d478696e20"
+    },
+    {
+      "file": "workpack-folder-tree-0.6.png",
+      "description": "업무 목적에 맞게 직접 수정한 ZIP 폴더 구조",
+      "sha256": "fdb041979e7ac976d446e8e317d39aae54d5a53df6a51863cd293574a4878a0c"
+    },
+    {
+      "file": "workpack-folders-0.6.png",
+      "description": "직접 수정할 분류 폴더·파일명과 원본 포함 동의",
+      "sha256": "e9d744578c182cad8f9b80d4f35482cad380f90e7836660e3aecc8caff0b9ea9"
+    },
+    {
+      "file": "workpack-search-0.6.png",
+      "description": "AI 없이 실제 키워드 검색과 원문 근거 확인",
+      "sha256": "d4e3163be8aeb9313958770f78db4ac7a5cf7ef05ce91ece0fe03e109445f2cf"
+    },
+    {
+      "file": "workpack-receiver-0.6.png",
+      "description": "후임자 첫 주 일정과 인수 확인",
+      "sha256": "7b8e27f85db74db80a4a5154f6945bc9c3c712cf7cbedbe9adf6bd74709a82e2"
+    },
+    {
+      "file": "workpack-settings-0.6.png",
+      "description": "제공사별 API·구독 설정 · 실제 키 미입력",
+      "sha256": "6daf2c91c70b75119792a8143c15bc81b961462e363733371731c585eadcb7ed"
+    }
+  ]
+}
