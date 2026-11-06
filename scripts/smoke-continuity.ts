@@ -1,6 +1,6 @@
 import { _electron, expect, type Page } from '@playwright/test';
 import { createServer } from 'node:http';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -14,7 +14,7 @@ import type { WorkDetail } from '../src/shared/contracts';
 const profile = mkdtempSync(path.join(tmpdir(), 'workpack-continuity-profile-'));
 const artifacts = mkdtempSync(path.join(tmpdir(), 'workpack-continuity-evidence-'));
 const errors: string[] = [], requests: { kind: string; sourceId?: string }[] = [];
-const password = 'synthetic-continuity-password', secret = 'synthetic-secret-excluded-93d50ec1';
+const password = randomUUID(), secret = randomUUID();
 let holdNextExtraction = false, heldRequests = 0, abortedRequests = 0;
 const server = createServer(async (request, response) => {
   try {
