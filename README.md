@@ -1,5 +1,9 @@
 # WorkPack — 문서에서 시작하는 업무 인수인계
 
+**시연 영상 · 4분 59초**
+
+https://github.com/user-attachments/assets/f4b5e495-13ec-4c83-84ed-2bdf9027b4d7
+
 <img src="public/workpack-icon.png" alt="WorkPack W 패키지 상자 아이콘" width="80" />
 
 **업무 자료를 넣고 내용을 확인한 뒤, 편집 가능한 사무인수인계서 한 부를 만드는 Windows·macOS 앱입니다.** 인계 문서뿐 아니라 일정·미결사항·관련 원본도 함께 정리하고, 암호화된 `.workpack` 파일 하나로 다른 PC에 넘길 수 있습니다.
